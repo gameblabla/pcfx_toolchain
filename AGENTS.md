@@ -11,7 +11,7 @@ headless testing.
 - `vendor/v810-gcc/` — pinned GCC 4.9.4/binutils/newlib build source.
 - `vendor/libpcfx/` — pinned PC-FX SDK, linker script, runtime, and examples.
 - `vendor/pcfxtools/` — original small host tools, retained for compatibility.
-- `vendor/pcfxemu/` — pinned `seek_improvements` emulator source and headless build.
+- `vendor/pcfxemu/` — pinned `v2` emulator source and headless build.
 - `vendor/doompcfx/` — ambitious Doom PC-FX reference implementation.
 - `PCFX_Skills/` — copied local AI skill bundle, including the `pi` wrapper and evals.
 - `tools/large-game/doom/` — imported larger-game asset/profiling scripts from the

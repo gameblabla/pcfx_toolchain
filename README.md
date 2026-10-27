@@ -11,7 +11,7 @@ The source dependencies are pinned as submodules:
 | V810 GCC | `vendor/v810-gcc` | GCC 4.9.4, binutils, newlib, and build scripts |
 | libpcfx | `vendor/libpcfx` | runtime, linker script, hardware APIs, examples |
 | pcfxtools | `vendor/pcfxtools` | original `bincat`, `pcfx-cdlink`, `huobj`, `hulib` |
-| pcfxemu | `vendor/pcfxemu` | `seek_improvements` headless emulator and PC-FXGA support |
+| pcfxemu | `vendor/pcfxemu` | `v2` headless emulator and PC-FXGA support |
 | Doom PC-FX | `vendor/doompcfx` | ambitious game/reference implementation |
 
 ## Quick start
@@ -128,4 +128,4 @@ build scratch files, and BIOSes.
 - [pcfxtools](https://github.com/jbrandwood/pcfxtools)
 - [libpcfx](https://github.com/gameblabla/libpcfx)
 - [doompcfx](https://github.com/gameblabla/doompcfx)
-- [pcfxemu](https://github.com/gameblabla/pcfxemu/tree/seek_improvements)
+- [pcfxemu](https://github.com/gameblabla/pcfxemu/tree/v2)

@@ -10,7 +10,7 @@
 [submodule "vendor/pcfxemu"]
 	path = vendor/pcfxemu
 	url = https://github.com/gameblabla/pcfxemu.git
-	branch = seek_improvements
+	branch = v2
 [submodule "vendor/libpcfx"]
 	path = vendor/libpcfx
 	url = https://github.com/gameblabla/libpcfx.git
