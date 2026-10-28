@@ -1,0 +1,2309 @@
+PC-FXGA Authoring Software
+"GMAKER" Starter Kit Plus (Ver. 1.1)
+Explanation of SCSI Commands
+NEC Home Electronics, Ltd.
+July 30, 1996
+
+CONTENTS
+
+CHAPTER 1. SCSI COMMANDS
+ 1-1  Command List
+ 1-2  TEST  UNIT  READY Command
+ 1-3  REZERO  UNIT Command
+ 1-4  REQUEST  SENSE Command
+ 1-5  READ(6) Command
+ 1-6  SEEK(6) Command
+ 1-7  NO  OPERATION Command
+ 1-8  INQUIRY Command
+ 1-9  MODE  SELECT Command
+ 1-10 RESERVE Command
+ 1-11 RELEASE Command
+ 1-12 MODE  SENSE Command
+ 1-13 START/STOP  UNIT Command
+ 1-14 SEND  DIAGNOSTIC Command
+ 1-15 PREVENT/ALLOW  MEDIUM  REMOVAL Command
+ 1-16 READ  CD-ROM  CAPACITY Command
+ 1-17 READ  EXTENDED(10) Command
+ 1-18 SEEK  EXTENDED(10) Command
+ 1-19 VERIFY Command
+ 1-20 READ  SUB-CHANNEL Command
+ 1-21 READ  TOC Command
+ 1-22 READ  HEADER Command
+ 1-23 PLAY  AUDIO  MSF Command
+ 1-24 PLAY  AUDIO  TRACK  INDEX Command
+ 1-25 PLAY  AUDIO  TRACK  RELATIVE Command
+ 1-26 PAUSE/RESUME Command
+ 1-27 READ(12) Command
+ 1-28 PLAY  AUDIO  TRACK  RELATIVE(12) Command
+ 1-29 VERIFY(12) Command
+ 1-30 AUDIO  SCAN Command
+ 1-31 AUDIO  TRACK  SEARCH Command
+ 1-32 PLAY Command
+ 1-33 STILL Command
+ 1-34 SET  STOP-TIME Command
+ 1-35 EJECT Command
+ 1-36 READ  SUBCODE-Q Command
+ 1-37 READ  TOC Command
+
+CHAPTER 2. SUBCHANNEL DATA REFERENCE
+ 2-1 SUB-Q  Channel  Data(Data  Format  00h)
+ 2-2 CD-ROM  Current  Position  Data(Data  Format  01h)
+ 2-3 Media  Catalog  Number  Data(Data  Format  02h)
+ 2-4 ISRC  Data(Data  Format  03h)
+
+CHAPTER 3. PARAMETER LIST REFERENCE (SCSI-2 COMPLIANT)
+ 3-1 Mode Select Data Header
+ 3-2 Mode Sense Data Header
+ 3-3 Block Descriptor
+ 3-4 Page 29H (Buffer Utilization Parameters)
+ 3-5 Page 2AH (Error Count Parameters)
+ 3-6 Page 2BH (Pitch Control Parameters)
+ 3-7 Page 0EH (Audio Control Parameters)
+
+CHAPTER 4. VENDOR-UNIQUE PARAMETER LIST REFERENCE
+
+CHAPTER 5. SENSE DATA REFERENCE
+ 5-1 Sense Data
+ 5-2 Table 1 SENSE  KEY
+ 5-3 Table 2 SUB  ERROR  CLASS/CODE
+
+
+=======================================
+
+CHAPTER 1. SCSI COMMANDS
+
+
+1-1 Command List
+
++---+-----------+
+|Code|  Command            |
++---+-----------+
+|00    |TEST  UNIT  READY     |
++---+-----------+
+|01    |REZERO  UNIT          |
++---+-----------+
+|03    |REQUEST  SENSE        |
++---+-----------+
+|08    |READ(6)             |
++---+-----------+
+|0B    |SEEK(6)             |
++---+-----------+
+|0D    |NO  OPERATION         |
++---+-----------+
+|12    |INQUIRY               |
++---+-----------+
+|15    |MODE  SELECT          |
++---+-----------+
+|16    |RESERVE               |
++---+-----------+
+|17    |RELEASE               |
++---+-----------+
+|1A    |MODE  SENSE           |
++---+-----------+
+|1B    |START/STOP  UNIT     |
++---+-----------+
+|1D    |SEND  DIAGNOSTIC      |
++---+-----------+
+|1E    |PREVENT/ALLOW        |
+|      |MEDIUM  REMOVAL       |
++---+-----------+
+|25    |READ  CD-ROM         |
+|      |CAPACITY              |
++---+-----------+
+|28    |READ  EXTENDED(10)  |
++---+-----------+
+|2B    |SEEK  EXTENDED(10)  |
++---+-----------+
+|2F    |VERIFY                |
++---+-----------+
+|42    |READ  SUB-CHANNEL    |
++---+-----------+
+|43    |READ  TOC             |
++---+-----------+
+|44    |READ  HEADER          |
++---+-----------+
+|47    |PLAY  AUDIO  MSF      |
++---+-----------+
+|48    |PLAY  AUDIO         |
+|      |TRACK  INDEX          |
++---+-----------+
+|49    |PLAY  AUDIO  TRACK    |
+|      |RELATIVE              |
++---+-----------+
+|4B    |PAUSE/RESUME         |
++---+-----------+
+|A8    |READ(12)            |
++---+-----------+
+|A9    |PLAY  AUDIO  TRACK    |
+|      |RELATIVE(12)        |
++---+-----------+
+|AF    |VERIFY(12)          |
++---+-----------+
+|D2    |AUDIO  SCAN           |
++---+-----------+
+|D8    |AUDIO  TRACK  SEARCH  |
++---+-----------+
+|D9    |PLAY                  |
++---+-----------+
+|DA    |STILL                 |
++---+-----------+
+|DB    |SET  STOP-TIME       |
++---+-----------+
+|DC    |EJECT                 |
++---+-----------+
+|DD    |READ  SUBCODE-Q      |
++---+-----------+
+|DE    |READ  TOC             |
++---+-----------+
+
+
+1-2 TEST  UNIT  READY Command
+
++--+-+-+-+-+-+-+-+-++--+
+|Bit |7|6|5|4|3|2|1|0||Notes|
+|Byte|  |  |  |  |  |  |  |  ||    |
++--+-+-+-+-+-+-+-+-++--+
+|00|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|01|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|02|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|03|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|04|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|05|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+
+Checks whether the drive is in the READY state. Immediately after power-on or reset, if a CD is not loaded, or while in the EJECT state, the drive returns CHECK CONDITION status.
+
+
+1-3 REZERO  UNIT Command
+
++--+-+-+-+-+-+-+-+-++--+
+|Bit |7|6|5|4|3|2|1|0||Notes|
+|Byte|  |  |  |  |  |  |  |  ||    |
++--+-+-+-+-+-+-+-+-++--+
+|00|0  0  0  0  0  0  0  1||01|
++--+---------------++--+
+|01|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|02|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|03|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|04|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|05|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+
+After turning off the laser and stopping the disc motor, moves the optical pickup to its starting position.
+
+
+1-4 REQUEST  SENSE Command
+
++--+-+-+-+-+-+-+-+-++--+
+|Bit |7|6|5|4|3|2|1|0||Notes|
+|Byte|  |  |  |  |  |  |  |  ||    |
++--+-+-+-+-+-+-+-+-++--+
+|00|0  0  0  0  0  0  1  1||03|
++--+---------------++--+
+|01|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|02|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|03|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|04|       Sense Data Length       ||    |
++--+---------------++--+
+|05|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+
+Transfers to the initiator the sense data corresponding to the CHECK CONDITION status returned for a previously executed command. Executing any command other than NO OPERATION, including this command, clears the sense data.
+Sense-data length = 00: first four bytes of sense data.
+Sense-data length >= 12H: 12H (18) bytes.
+For other values, the specified number of bytes of sense data is transferred. For details see "List of Sense Data."
+
+
+1-5 READ(6) Command
+
++--+-+-+-+-+-+-+-+-++--+
+|Bit |7|6|5|4|3|2|1|0||Notes|
+|Byte|  |  |  |  |  |  |  |  ||    |
++--+-+-+-+-+-+-+-+-++--+
+|00|0  0  0  0  1  0  0  0||08|
++--+-----+---------++--+
+|01|0  0  0|Logical Block Address    ||    |
+|    |          |           (MSB)||    |
++--+-----+---------++--+
+|02|        Logical Block Address        ||    |
++--+---------------++--+
+|03|    Logical Block Address(LSB)     ||    |
++--+---------------++--+
+|04|        Transfer Block Count           ||    |
++--+---------------++--+
+|05|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+
+Transfers the specified transfer block count (8 bits), starting at the block identified by the logical block address (21 bits), to the initiator. A transfer block count of zero means 256 blocks. The transferred data format and handling of errors are determined by the MODE SELECT command issued beforehand. Power-on and SCSI bus reset restore the MODE SELECT settings to their defaults.
+
+
+1-6 SEEK(6) Command
+
++--+-+-+-+-+-+-+-+-++--+
+|Bit |7|6|5|4|3|2|1|0||Notes|
+|Byte|  |  |  |  |  |  |  |  ||    |
++--+-+-+-+-+-+-+-+-++--+
+|00|0  0  0  0  1  0  1  1||0B|
++--+-----+---------++--+
+|01|0  0  0|Logical Block Address    ||    |
+|    |          |           (MSB)||    |
++--+-----+---------++--+
+|02|         Logical Block Address       ||    |
++--+---------------++--+
+|03|     Logical Block Address(LSB)    ||    |
++--+---------------++--+
+|04|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|05|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+
+Performs a seek to the block identified by the logical block address. Reports status after the seek has completed.
+
+
+1-7 NO  OPERATION Command
+
++--+-+-+-+-+-+-+-+-++--+
+|Bit |7|6|5|4|3|2|1|0||Notes|
+|Byte|  |  |  |  |  |  |  |  ||    |
++--+-+-+-+-+-+-+-+-++--+
+|00|0  0  0  0  1  1  0  1||0D|
++--+---------------++--+
+|01|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|02|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|03|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|04|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|05|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+
+Performs no action and does not change the CD-ROM drive's operating state.
+
+
+1-8 INQUIRY Command
+
++--+--+-+-+-+-+-+-+-++--+
+|Bit | 7 |6|5|4|3|2|1|0||Notes|
+|Byte|    |  |  |  |  |  |  |  ||    |
++--+--+-+-+-+-+-+-+-++--+
+|00| 0   0  0  1  0  0  1  0||12|
++--+------+---------++--+
+|01|LUN         |0  0  0  0  0||    |
+|  |(logical unit) |                  ||    |
++--+------+---------++--+
+|02| 0   0  0  0  0  0  0  0||00|
++--+----------------++--+
+|03| 0   0  0  0  0  0  0  0||00|
++--+----------------++--+
+|04|       INQUIRY  DATA Length          ||    |
++--+----------------++--+
+|05| 0   0  0  0  0  0  0  0||00|
++--+----------------++--+
+
+Transfers the following INQUIRY DATA describing the CD-ROM drive to the initiator, up to the requested byte count. Even when 36 or more bytes are requested, only 36 bytes are transferred.
+
+INQUIRY DATA:
+    DB 05H,80H,02H,00H,1FH
+    DB 00H,00H,00H
+    DB 'NEC     '
+    DB 'CD-ROM DRIVE:FX '
+    DB '1.0' ('1.0E')
+The underlined portions in the original specification vary by model. The square placeholders in the source indicate spaces.
+If LUN is other than 000, the first byte (05H) of INQUIRY DATA becomes 7FH; all subsequent data is undefined.
+NOTE: For the PC-FX Board and PC-FXGA, an 'E' is appended at the end as shown in parentheses.
+
+
+1-9 MODE  SELECT Command
+
++--+-+-+-+-+-+-+-+-++--+
+|Bit |7|6|5|4|3|2|1|0||Notes|
+|Byte|  |  |  |  |  |  |  |  ||    |
++--+-+-+-+-+-+-+-+-++--+
+|00|0  0  0  1  0  1  0  1||15|
++--+-----+-+-------++--+
+|01|0  0  0|PF|0  0  0  0||00|
++--+-----+-+-------++--+
+|02|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|03|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|04|    Parameter List Length      ||    |
++--+---------------++--+
+|05|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+
+Sets individual modes of the CD-ROM drive. With PF=0, the vendor-unique specification applies. With PF=1, the SCSI-2-conformant specification is used, supporting:
+(1) READ with all data modes and data lengths.
+(2) Use of the read-ahead ring buffer.
+For the parameter lists, see "Parameter List Reference (SCSI-2 Compliant)" and "Vendor-Unique Parameter List Reference."
+
+
+1-10 RESERVE Command
+
++--+-+-+-+-+-+-+-+-++--+
+|Bit |7|6|5|4|3|2|1|0||Notes|
+|Byte|  |  |  |  |  |  |  |  ||    |
++--+-+-+-+-+-+-+-+-++--+
+|00|0  0  0  1  0  1  1  0||16|
++--+---------------++--+
+|01|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|02|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|03|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|04|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|05|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+
+Reserves the CD-ROM drive for exclusive use by the initiator. The reservation is released only when:
+(1) The initiator that issued RESERVE issues RELEASE.
+(2) A BUS DEVICE RESET message is received from any initiator.
+(3) Power is cycled or a RESET condition is detected.
+* To identify the initiator's ID, its ID bit must also be asserted during the selection phase.
+
+
+1-11 RELEASE Command
+
++--+-+-+-+-+-+-+-+-++--+
+|Bit |7|6|5|4|3|2|1|0||Notes|
+|Byte|  |  |  |  |  |  |  |  ||    |
++--+-+-+-+-+-+-+-+-++--+
+|00|0  0  0  1  0  1  1  1||17|
++--+---------------++--+
+|01|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|02|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|03|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|04|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|05|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+
+Releases the CD-ROM drive's reserved state.
+* To identify the initiator's ID, its ID bit must also be asserted during the selection phase.
+
+
+1-12 MODE  SENSE Command
+
++--+-+-+-+-+--+-+-+-++--+
+|Bit |7|6|5|4| 3 |2|1|0||Notes|
+|Byte|  |  |  |  |    |  |  |  ||    |
++--+-+-+-+-+--+-+-+-++--+
+|00|0  0  0  1   1   0  1  0||1A|
++--+-------+--+-----++--+
+|01|0  0  0  0|DBD |0  0  0||    |
++--+---+---+--+-----++--+
+|02|  PC  |     Page Code       ||    |
++--+---+------------++--+
+|03|0  0  0  0   0   0  0  0||00|
++--+----------------++--+
+|04|            Data Length            ||    |
++--+----------------++--+
+|05|0  0  0  0   0   0  0  0||00|
++--+----------------++--+
+
+Transfers the individual modes of the CD-ROM drive to the initiator. If DBD, PC, and Page Code are all zero, the vendor-unique parameter-list specification applies. Otherwise, operation conforms to SCSI-2 as follows:
+DBD: if 1, do not transfer the eight-byte block descriptor.
+PC: 00B = Current; 01B = Changeable; 10B = Default; 11B = Unused (Saved).
+For the page codes and formats, see "Parameter List Reference (SCSI-2 Compliant)" and "Vendor-Unique Parameter List Reference."
+
+
+1-13 START/STOP  UNIT Command
+
++--+-+-+-+-+-+-+---+---++--+
+|Bit |7|6|5|4|3|2|  1  |  0  ||Notes|
+|Byte|  |  |  |  |  |  |      |      ||    |
++--+-+-+-+-+-+-+---+---++--+
+|00|0  0  0  1  1  0    1      1  ||1Β|
++--+---------------+---++--+
+|01|0  0  0  0  0  0    0  |IMMED ||    |
++--+---------------+---++--+
+|02|0  0  0  0  0  0    0      0  ||00|
++--+-------------------++--+
+|03|0  0  0  0  0  0    0      0  ||00|
++--+-----------+---+---++--+
+|04|0  0  0  0  0  0|Lo/Ej |START ||    |
++--+-----------+---+---++--+
+|05|0  0  0  0  0  0    0      0  ||00|
++--+-------------------++--+
+
+Places the drive in SET-UP or STOP state.
+IMMED: 0 = Return status after command execution finishes; 1 = Return status when the command is issued.
+START: 0 = Place the drive in STOP state; 1 = Place the drive in SET-UP state.
+Lo/Ej: the 0/1 setting specifies enable/disable of Load/Eject; see the combinations in the table below.
+NOTE: On the PC-FX Board and PC-FXGA, issuing Lo/Ej=0, START=0 while playback is stopped returns CHECK CONDITION status.
++---+---+-----------------+
+|Lo/Ej|START |                                  |
++---+---+-----------------+
+|  0  | 0   | STOP                             |
++---+---+-----------------+
+|  0  | 1   | START                            |
++---+---+-----------------+
+|  1  | 0   | STOP&EJECT-+For a top-loading drive |
++---+---+             |Error Status Report       |
+|  1  | 1   | LOAD&START-+                   |
++---+---+-----------------+
+
+
+1-14 SEND  DIAGNOSTIC Command
+
++--+-+-+-+-+-+--+-+-++--+
+|Bit |7|6|5|4|3| 2 |1|0||Notes|
+|Byte|  |  |  |  |  |    |  |  ||    |
++--+-+-+-+-+-+--+-+-++--+
+|00|0  0  0  1  1   1   0  1||1D|
++--+---------+--+---++--+
+|01|0  0  0  0  0|SELF|0  0||04|
++--+---------+--+---++--+
+|02|0  0  0  0  0   0   0  0||00|
++--+----------------++--+
+|03|0  0  0  0  0   0   0  0||00|
++--+----------------++--+
+|04|0  0  0  0  0   0   0  0||00|
++--+----------------++--+
+|05|0  0  0  0  0   0   0  0||00|
++--+----------------++--+
+
+Runs diagnostic tests on the CD-ROM drive.
+SELF: 1 = Run a predefined series of tests inside the CD-ROM drive; 0 = Disabled.
+
+
+1-15 PREVENT/ALLOW  MEDIUM  REMOVAL Command
+
++--+-+-+-+-+-+-+-+--++--+
+|Bit |7|6|5|4|3|2|1| 0 ||Notes|
+|Byte|  |  |  |  |  |  |  |    ||    |
++--+-+-+-+-+-+-+-+--++--+
+|00|0  0  0  1  1  1  1   0 ||1E|
++--+----------------++--+
+|01|0  0  0  0  0  0  0   0 ||00|
++--+----------------++--+
+|02|0  0  0  0  0  0  0   0 ||00|
++--+----------------++--+
+|03|0  0  0  0  0  0  0   0 ||00|
++--+-------------+--++--+
+|04|0  0  0  0  0  0  0|PRE ||00|
+|    |                          |VENT||    |
++--+-------------+--++--+
+|05|0  0  0  0  0  0  0   0 ||00|
++--+----------------++--+
+
+Enables or disables the CD-ROM drive's EJECT key.
+PREVENT: 0 = Ejection is possible using either the EJECT key or EJECT command (default); 1 = Disable the EJECT key so that only the EJECT command can eject the disc.
+The default is restored when power is cycled, a RESET condition is detected, or a BUS DEVICE RESET message is received. Drives without an EJECT function return CHECK CONDITION status.
+
+
+1-16 READ  CD-ROM  CAPACITY Command
+
++--+-+-+-+-+-+-+-+--++--+
+|Bit |7|6|5|4|3|2|1| 0 ||Notes|
+|Byte|  |  |  |  |  |  |  |    ||    |
++--+-+-+-+-+-+-+-+--++--+
+|00|0  0  1  0  0  1  0   1 ||25|
++--+----------------++--+
+|01|0  0  0  0  0  0  0   0 ||00|
++--+----------------++--+
+|02| Logical Block Address (MSB) ||    |
++--+----------------++--+
+|03| Logical Block Address          ||    |
++--+----------------++--+
+|04| Logical Block Address          ||    |
++--+----------------++--+
+|05| Logical Block Address (LSB) ||    |
++--+----------------++--+
+|06|0  0  0  0  0  0  0   0 ||00|
++--+----------------++--+
+|07|0  0  0  0  0  0  0   0 ||00|
++--+-------------+--++--+
+|08|0  0  0  0  0  0  0|PMI ||    |
++--+-------------+--++--+
+|09|0  0  0  0  0  0  0   0 ||00|
++--+----------------++--+
+
+Transfers information about the CD's capacity to the initiator.
+PMI: 0 = Return a value equal to or greater than the address of the final readable/playable block, based on the logical block address of the lead-out area minus one or the last accessible logical address on the medium (the difference must be no more than 75 sectors).
+PMI: 1 = Return the last data address or last playable address at or after the specified logical block address.
+The returned data consists of four bytes of logical block address followed by four bytes of block length. The block length is the logical block length set by the latest MODE SELECT command.
+
+      +----------------+
+      |+0  Logical Block Address(MSB) |
+      |+1  Logical Block Address      |
+      |+2  Logical Block Address      |
+      |+3  Logical Block Address(LSB) |
+      +----------------+
+      |+4  Block Length          (MSB) |
+      |+5  Block Length                |
+      |+6  Block Length                |
+      |+7  Block Length          (LSB) |
+      +----------------+
+
+
+1-17 READ  EXTENDED(10) Command
+
++--+-+-+-+-+-+-+-+-++---+
+|Bit |7|6|5|4|3|2|1|0|| Notes |
+|Byte|  |  |  |  |  |  |  |  ||      |
++--+-+-+-+-+-+-+-+-++---+
+|00|0  0  1  0  1  0  0  0|| 28 |
++--+---------------++---+
+|01|0  0  0  0  0  0  0  0|| 00 |
++--+---------------++---+
+|02| READ Target Address (MSB)   ||      |
++--+---------------++---+
+|03| READ Target Address            ||      |
++--+---------------++---+
+|04| READ Target Address            ||      |
++--+---------------++---+
+|05| READ Target Address (LSB)   ||      |
++--+---------------++---+
+|06|0  0  0  0  0  0  0  0|| 00 |
++--+---------------++---+
+|07|     Transfer Block Count(MSB)    ||      |
++--+---------------++---+
+|08|     Transfer Block Count(LSB)    ||      |
++--+---+-----------++---+
+|09| TYPE |0  0  0  0  0  0||Control|
++--+---+-----------++---+
+
+Transfers the specified number of blocks (16-bit count), starting at the block specified by the READ destination address (32 bits), to the initiator. If the transfer block count is zero, the command completes normally without transferring anything. The transferred data format and error handling are determined by the previously issued MODE SELECT command. Power-on and SCSI bus reset restore MODE SELECT to its default values.
+TYPE: 00B = READ destination address is a logical block address; 01B = address is specified as MIN, SEC, FRAME, 0 in BCD; 10B = address is specified as TNO, 0, 0, 0 in BCD; 11B = Unused.
+         11B=Unused.
+
+
+1-18 SEEK  EXTENDED(10) Command
+
++--+-+-+-+-+-+-+-+-++---+
+|Bit |7|6|5|4|3|2|1|0|| Notes |
+|Byte|  |  |  |  |  |  |  |  ||      |
++--+-+-+-+-+-+-+-+-++---+
+|00|0  0  1  0  1  0  1  1|| 2B |
++--+---------------++---+
+|01|0  0  0  0  0  0  0  0|| 00 |
++--+---------------++---+
+|02|   SEEK Target Address (MSB) ||      |
++--+---------------++---+
+|03|   SEEK Target Address          ||      |
++--+---------------++---+
+|04|   SEEK Target Address          ||      |
++--+---------------++---+
+|05|   SEEK Target Address (LSB) ||      |
++--+---------------++---+
+|06|0  0  0  0  0  0  0  0|| 00 |
++--+---------------++---+
+|07|0  0  0  0  0  0  0  0|| 00 |
++--+---------------++---+
+|08|0  0  0  0  0  0  0  0|| 00 |
++--+---+-----------++---+
+|09| TYPE |0  0  0  0  0  0||Control|
++--+---+-----------++---+
+
+Seeks to the block specified by the SEEK destination address.
+TYPE: 00B = logical block address; 01B = MIN, SEC, FRAME, 0 in BCD; 10B = TNO, 0, 0, 0 in BCD; 11B = Unused.
+Reports status when the seek has completed.
+
+
+1-19 VERIFY Command
+
++--+-+-+-+-+-+-+-+-++---+
+|Bit |7|6|5|4|3|2|1|0|| Notes |
+|Byte|  |  |  |  |  |  |  |  ||      |
++--+-+-+-+-+-+-+-+-++---+
+|00|0  0  1  0  1  1  1  1|| 2F |
++--+---------------++---+
+|01|0  0  0  0  0  0  0  0|| 00 |
++--+---------------++---+
+|02| VERIFY Target Address(MSB)||      |
++--+---------------++---+
+|03| VERIFY Target Address       ||      |
++--+---------------++---+
+|04| VERIFY Target Address       ||      |
++--+---------------++---+
+|05| VERIFY Target Address(LSB)||      |
++--+---------------++---+
+|06|0  0  0  0  0  0  0  0|| 00 |
++--+---------------++---+
+|07| Verification Length(MSB)          ||      |
++--+---------------++---+
+|08| Verification Length(LSB)          ||      |
++--+---+-----------++---+
+|09| TYPE |0  0  0  0  0  0||Control|
++--+---+-----------++---+
+
+Reads CD-ROM data and checks for errors. No data transfer is necessary; the command reads from the specified address for the specified length and counts errors. Error counts are accumulated in the error counter. Clear that counter using page 2AH of MODE SELECT.
+TYPE: 00B = VERIFY destination address is a logical block address; 01B = MIN, SEC, FRAME, 0 in BCD; 10B = TNO, 0, 0, 0 in BCD; 11B = Unused.
+
+
+1-20 READ  SUB-CHANNEL Command
+
++--+-+--+-+-+-+-+--+-++--+
+|Bit |7| 6 |5|4|3|2| 1 |0||Notes|
+|Byte|  |    |  |  |  |  |    |  ||    |
++--+-+--+-+-+-+-+--+-++--+
+|00|0   1   0  0  0  0   1   0||42|
++--+------------+--+-++--+
+|01|0   0   0  0  0  0|MSF |0||    |
++--+-+--+-------+--+-++--+
+|02|0|SUBQ|0  0  0  0   0   0||    |
++--+-+--+------------++--+
+|03| Sub-Channel  Data  Format       ||    |
++--+-----------------++--+
+|04|0   0   0  0  0  0   0   0||00|
++--+-----------------++--+
+|05|0   0   0  0  0  0   0   0||00|
++--+-----------------++--+
+|06| Track  Number                   ||    |
++--+-----------------++--+
+|07| Transfer Byte Count(MSB)             ||    |
++--+-----------------++--+
+|08| Transfer Byte Count(LSB)             ||    |
++--+-----------------++--+
+|09|0   0   0  0  0  0   0   0||00|
++--+-----------------++--+
+
+Returns the specified currently active subcode Q information and audio playback status.
+MSF: 0 = Return CD-ROM addresses as logical blocks; 1 = Return them in the SCSI-2 MSF format.
+SUBQ: 0 = Return only the subchannel data header; 1 = Return the header plus the data specified by Sub-Channel Data Format.
+Sub-Channel Data Format: 00H = Sub-Q Channel Data; 01H = CD-ROM Current Position; 02H = Media Catalog Number (UPC/barcode); 03H = Track International Standard Recording Code (ISRC).
+Track Number: Valid only for format 03H; specifies the track number (TNO) whose ISRC data is to be transferred.
+Transfer byte count: Number of bytes to receive in the DATA IN phase. For the data header and individual formats, see "Subchannel Data Reference."
+
+
+1-21 READ  TOC Command
+
++--+-+-+-+-+-+-+--+-++--+
+|Bit |7|6|5|4|3|2| 1 |0||Notes|
+|Byte|  |  |  |  |  |  |    |  ||    |
++--+-+-+-+-+-+-+--+-++--+
+|00|0  1  0  0  0  0   1   1||43|
++--+-----------+--+-++--+
+|01|0  0  0  0  0  0|MSF |0||00|
++--+-----------+--+-++--+
+|02|0  0  0  0  0  0   0   0||00|
++--+----------------++--+
+|03|0  0  0  0  0  0   0   0||00|
++--+----------------++--+
+|04|0  0  0  0  0  0   0   0||00|
++--+----------------++--+
+|05|0  0  0  0  0  0   0   0||00|
++--+----------------++--+
+|06| Starting  Track  Number       ||    |
++--+----------------++--+
+|07| Transfer Byte Count(MSB)           ||    |
++--+----------------++--+
+|08| Transfer Byte Count(LSB)           ||    |
++--+----------------++--+
+|09|0  0  0  0  0  0   0   0||00|
++--+----------------++--+
+
+Transfers TOC (Table of Contents) data to the initiator.
+MSF: 0 = Return CD-ROM addresses as logical block addresses; 1 = Return them in SCSI-2 MSF format.
+Starting Track Number: The first track for the TOC track descriptors; this is binary, NOT BCD (00H-63H, or 99 decimal). AAH returns the lead-out address.
+Transfer byte count: Four bytes plus eight bytes for each requested track.
+The transferred data has the following format:
++-----------------+
+| Four-byte header |
+| 8 bytes of data for the specified track |
+| 8 bytes of data for the specified track + 1 |
+|     .                           |
+|     .                           |
+|     .                           |
+|Lead-Out Area Data        |
++-----------------+
+
+Header format:
++--+---------------+
+|00| Data Length excluding this two-byte field (MSB) |
+|01| Data Length excluding this two-byte field (LSB) |
+|01|  Data  Length(LSB)         |
++--+---------------+
+|02|  First Track No.(01H~63H)  |
++--+---------------+
+|03|  Last Track No.(01H~63H)  |
++--+---------------+
+
+Data format for each track:
++--+---------------+
+|00| Reserved |
++--+-------+-------+
+|01| ADR        |  Control     |
++--+-------+-------+
+|02| Track No.(01H~63H,AAH)    |
++--+---------------+
+|03| Reserved | For MSF format
++--+---------------++--+--------------+
+|04| (MSB)                     ||04|          00H              |
++--+                              |+--+--------------+
+|05| CD-ROM Address              ||05|          minutes               |
++--+                              |+--+--------------+
+|06|                              ||06|          seconds               |
++--+                              |+--+--------------+
+|07|          (LSB)   ||07|        frames           |
++--+---------------++--+--------------+
+
+For ADR and Control in the track-data format, see "Subchannel Data Reference."
+NOTE: When this command runs on a PC-FX Board or PC-FXGA, ADR may always be transferred as 0000B (depending on the connected drive).
+
+
+1-22 READ  HEADER Command
+
++--+-+-+-+-+-+-+--+-++--+
+|Bit |7|6|5|4|3|2| 1 |0||Notes|
+|Byte|  |  |  |  |  |  |    |  ||    |
++--+-+-+-+-+-+-+--+-++--+
+|00|0  1  0  0  0  1   0   0||44|
++--+-----------+--+-++--+
+|01|0  0  0  0  0  0|MSF |0||00|
++--+-----------+--+-++--+
+|02| Logical Block Address(MSB)   ||    |
++--+----------------++--+
+|03| Logical Block Address          ||    |
++--+----------------++--+
+|04| Logical Block Address          ||    |
++--+----------------++--+
+|05| Logical Block Address(LSB)   ||    |
++--+----------------++--+
+|06|0  0  0  0  0  0   0   0||00|
++--+----------------++--+
+|07| Transfer Byte Count(MSB)           ||    |
++--+----------------++--+
+|08| Transfer Byte Count(LSB)           ||    |
++--+----------------++--+
+|09|0  0  0  0  0  0   0   0||00|
++--+----------------++--+
+
+Seeks to the specified logical block address (unaffected by MSF) and transfers the CD-ROM header data for that block to the initiator.
+MSF: 0 = Return CD-ROM addresses as logical block addresses; 1 = Return them in SCSI-2 MSF format.
+ 1 = Return CD-ROM addresses in SCSI-2 MSF format.
+
+
+Transferred data:
+CD-ROM Data Mode: 00H = All-zero data (Mode 0); 01H = User data + EDC/ECC (Mode 1); 02H = User data (Mode 2).
++--+---------------+
+|00| CD-ROM  Data  Mode          |
++--+---------------+
+|01|                             |
++--+                              |
++--+                              |
+|03|                              | For MSF format
++--+---------------++--+--------------+
+|04| (MSB)                     ||04|          00H              |
++--+                              |+--+--------------+
+|05| CD-ROM Address              ||05|          minutes               |
++--+                              |+--+--------------+
+|06|                              ||06|          seconds               |
++--+                              |+--+--------------+
+|07|          (LSB)   ||07|        frames           |
++--+---------------++--+--------------+
+
+
+1-23 PLAY  AUDIO  MSF Command
+
++--+-+-+-+-+-+-+-+-++--+
+|Bit |7|6|5|4|3|2|1|0||Notes|
+|Byte|  |  |  |  |  |  |  |  ||    |
++--+-+-+-+-+-+-+-+-++--+
+|00|0 1 0 0 0 1 1 1||47|
++--+---------------++--+
+|01|0 0 0 0 0 0 0 0||00|
++--+---------------++--+
+|02|0 0 0 0 0 0 0 0||00|
++--+---------------++--+
+|03| Playback Start minutes        ||  |
++--+---------------++--+
+|04| Playback Start seconds        ||  |
++--+---------------++--+
+|05| Playback Start frames     ||  |
++--+---------------++--+
+|06| Playback End minutes        ||  |
++--+---------------++--+
+|07| Playback End seconds        ||  |
++--+---------------++--+
+|08| Playback End frames     ||  |
++--+---------------++--+
+|09|0 0 0 0 0 0 0 0||00|
++--+---------------++--+
+
+Plays from the specified starting MSF address up to, but not including, the specified ending MSF address. NOTE: MSF addresses represent minutes/seconds/frames in SCSI-2 binary format, not BCD.
+
+
+1-24 PLAY  AUDIO  TRACK  INDEX Command
+
++--+-+-+-+-+-+-+-+-++--+
+|Bit |7|6|5|4|3|2|1|0||Notes|
+|Byte|  |  |  |  |  |  |  |  ||    |
++--+-+-+-+-+-+-+-+-++--+
+|00|0 1 0 0 1 0 0 0||48|
++--+---------------++--+
+|01|0 0 0 0 0 0 0 0||00|
++--+---------------++--+
+|02|0 0 0 0 0 0 0 0||00|
++--+---------------++--+
+|03|0 0 0 0 0 0 0 0||00|
++--+---------------++--+
+|04| Playback Start Track Number   ||  |
++--+---------------++--+
+|05| Playback Start Index Number ||  |
++--+---------------++--+
+|06|0 0 0 0 0 0 0 0||00|
++--+---------------++--+
+|07| Playback End Track Number   ||  |
++--+---------------++--+
+|08| Playback End Index Number ||  |
++--+---------------++--+
+|09|0 0 0 0 0 0 0 0||00|
++--+---------------++--+
+
+Plays from the index in the specified starting track up to, but not including, the index in the specified ending track.
+NOTE: On PC-FX Board and PC-FXGA, the specified index number is ignored and playback starts at the beginning of the specified track.
+
+
+1-25 PLAY  AUDIO  TRACK  RELATIVE Command
+
++--+-+-+-+-+-+-+-+-++--+
+|Bit |7|6|5|4|3|2|1|0||Notes|
+|Byte|  |  |  |  |  |  |  |  ||    |
++--+-+-+-+-+-+-+-+-++--+
+|00|0 1 0 0 1 0 0 1||49|
++--+---------------++--+
+|01|0 0 0 0 0 0 0 0||00|
++--+---------------++--+
+|02| Track-Relative LBA(MSB)||  |
++--+---------------++--+
+|03| Track-Relative LBA    ||  |
++--+---------------++--+
+|04| Track-Relative LBA    ||  |
++--+---------------++--+
+|05| Track-Relative LBA(LSB)||  |
++--+---------------++--+
+|06| Starting Track Number        ||  |
++--+---------------++--+
+|07| Playback Block Length(MSB)    ||  |
++--+---------------++--+
+|08| Playback Block Length(LSB)    ||  |
++--+---------------++--+
+|09|0 0 0 0 0 0 0 0||00|
++--+---------------++--+
+
+Plays the specified block length beginning at the specified offset block address within the specified track.
+NOTE: This command cannot be used on the PC-FX Board or PC-FXGA.
+
+
+1-26 PAUSE/RESUME Command
+
++--+-+-+-+-+-+-+-+--++--+
+|Bit |7|6|5|4|3|2|1| 0 ||Notes|
+|Byte|  |  |  |  |  |  |  |    ||    |
++--+-+-+-+-+-+-+-+--++--+
+|00|0 1 0 0 1 0 1  1 ||4B|
++--+----------------++--+
+|01|0 0 0 0 0 0 0  0 ||00|
++--+----------------++--+
+|02|0 0 0 0 0 0 0  0 ||00|
++--+----------------++--+
+|03|0 0 0 0 0 0 0  0 ||00|
++--+----------------++--+
+|04|0 0 0 0 0 0 0  0 ||00|
++--+----------------++--+
+|05|0 0 0 0 0 0 0  0 ||00|
++--+----------------++--+
+|06|0 0 0 0 0 0 0  0 ||00|
++--+----------------++--+
+|07|0 0 0 0 0 0 0  0 ||00|
++--+-------------+--++--+
+|08|0 0 0 0 0 0 0| RE ||    |
+|    |                          |SUME||  |
++--+-------------+--++--+
+|09|0 0 0 0 0 0 0 0 ||  |
++--+----------------++--+
+
+Pauses or resumes audio playback/audio scanning.
+RESUME: 0 = Pause; 1 = Resume.
+Issuing RESUME=0 when playback is not active returns CHECK CONDITION status.
+NOTE: During audio scanning, this command does nothing on the PC-FX Board or PC-FXGA and immediately returns CHECK CONDITION status.
+
+
+1-27 READ(12) Command
+
++--+-+-+-+-+-+-+-+-++---+
+|Bit |7|6|5|4|3|2|1|0|| Notes |
+|Byte|  |  |  |  |  |  |  |  ||      |
++--+-+-+-+-+-+-+-+-++---+
+|00|1  0  1  0  1  0  0  0|| A8 |
++--+---------------++---+
+|01|0  0  0  0  0  0  0  0|| 00 |
++--+---------------++---+
+|02| READ Target Address(MSB)     ||      |
++--+---------------++---+
+|03| READ Target Address            ||      |
++--+---------------++---+
+|04| READ Target Address            ||      |
++--+---------------++---+
+|05| READ Target Address(LSB)     ||      |
++--+---------------++---+
+|06| Transfer Block Count(MSB)       ||      |
++--+---------------++---+
+|07| Transfer Block Count              ||      |
++--+---------------++---+
+|08| Transfer Block Count              ||      |
++--+---------------++---+
+|09| Transfer Block Count(LSB)       ||      |
++--+---------------++---+
+|10|0  0  0  0  0  0  0  0|| 00 |
++--+---+-----------++---+
+|11| TYPE |0  0  0  0  0  0||Control|
++--+---+-----------++---+
+
+Transfers the specified number of blocks from the block designated by the READ destination address to the initiator. A count of zero completes successfully without data transfer. The data format and error handling are specified by the previously issued MODE SELECT command. Power-on and SCSI bus reset restore MODE SELECT defaults.
+TYPE: 00B = Logical block address; 01B = MIN, SEC, FRAME, 0 in BCD; 10B = TNO, 0, 0, 0 in BCD; 11B = Unused.
+
+
+1-28 PLAY  AUDIO  TRACK  RELATIVE(12) Command
+
++--+-+-+-+-+-+-+-+-++--+
+|Bit |7|6|5|4|3|2|1|0||Notes|
+|Byte|  |  |  |  |  |  |  |  ||    |
++--+-+-+-+-+-+-+-+-++--+
+|00|1  0  1  0  1  0  0  1||A9|
++--+---------------++--+
+|01|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|02|Track-Relative LBA(MSB) ||    |
++--+---------------++--+
+|03|Track-Relative LBA        ||    |
++--+---------------++--+
+|04|Track-Relative LBA        ||    |
++--+---------------++--+
+|05|Track-Relative LBA(LSB) ||    |
++--+---------------++--+
+|06|Playback Block Length(MSB)         ||    |
++--+---------------++--+
+|07|Playback Block Length                ||    |
++--+---------------++--+
+|08|Playback Block Length                ||    |
++--+---------------++--+
+|09|Playback Block Length(LSB)         ||    |
++--+---------------++--+
+|10|Starting Track Number                ||    |
++--+---------------++--+
+|11|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+
+Plays the specified block length, starting at the specified offset block within the specified track.
+
+
+1-29 VERIFY(12) Command
+
++--+-+-+-+-+-+-+-+-++---+
+|Bit |7|6|5|4|3|2|1|0|| Notes |
+|Byte|  |  |  |  |  |  |  |  ||      |
++--+-+-+-+-+-+-+-+-++---+
+|00|1  0  1  0  1  1  1  1|| AF |
++--+---------------++---+
+|01|0  0  0  0  0  0  0  0|| 00 |
++--+---------------++---+
+|02|VERIFY Target Address(MSB) ||      |
++--+---------------++---+
+|03|VERIFY Target Address        ||      |
++--+---------------++---+
+|04|VERIFY Target Address        ||      |
++--+---------------++---+
+|05|VERIFY Target Address(LSB) ||      |
++--+---------------++---+
+|06|Verification Length(MSB)           ||      |
++--+---------------++---+
+|07|Verification Length                  ||      |
++--+---------------++---+
+|08|Verification Length                  ||      |
++--+---------------++---+
+|09|Verification Length(LSB)           ||      |
++--+---------------++---+
+|10|0  0  0  0  0  0  0  0|| 00 |
++--+---+-----------++---+
+|11| TYPE |0  0  0  0  0  0||Control|
++--+---+-----------++---+
+
+Reads CD-ROM data to check for errors. No data is transferred: the command reads for the specified length from the specified address and counts errors. Counts accumulate in the error counter, which is cleared through page 2AH of MODE SELECT.
+TYPE: 00B = VERIFY destination is a logical block address; 01B = MIN, SEC, FRAME, 0 in BCD; 10B = TNO, 0, 0, 0 in BCD; 11B = Unused.
+
+
+1-30 AUDIO  SCAN Command
+
++--+-+-+-+-+-+-+---+--++---+
+|Bit |7|6|5|4|3|2|  1  | 0 || Notes |
+|Byte|  |  |  |  |  |  |      |    ||      |
++--+-+-+-+-+-+-+---+--++---+
+|00|1  1  0  1  0  0    1     0 || D2 |
++--+-----------+---+--++---+
+|01|0  0  0  0  0  0|speed |DIR ||      |
++--+-----------+---+--++---+
+|02| Audio Scan End Address(MSB)        ||      |
++--+------------------++---+
+|03| Audio Scan End Address               ||      |
++--+------------------++---+
+|04| Audio Scan End Address               ||      |
++--+------------------++---+
+|05| Audio Scan End Address(LSB)        ||      |
++--+------------------++---+
+|06|0  0  0  0  0  0    0     0 || 00 |
++--+------------------++---+
+|07|0  0  0  0  0  0    0     0 || 00 |
++--+------------------++---+
+|08|0  0  0  0  0  0    0     0 || 00 |
++--+---+--------------++---+
+|09| TYPE |0  0  0  0    0     0 ||Control|
++--+---+--------------++---+
+
+Specifies the audio-scan ending address and starts audio scanning (fast forward/fast reverse).
+speed: 0 = low-speed scan; 1 = high-speed scan.
+DIR: 0 = fast forward; 1 = fast reverse.
+TYPE: 00B = scan ending address is a block address; 01B = MIN, SEC, FRAME, 0 in BCD; 10B = TNO, 0, 0, 0 in BCD; 11B = Unused.
+NOTE: On PC-FX Board and PC-FXGA this command does not perform an audio scan; it immediately returns GOOD (normal completion) status.
+
+
+1-31 AUDIO  TRACK  SEARCH Command
+
++--+-+-+-+-+-+-+-+--++---+
+|Bit |7|6|5|4|3|2|1| 0 || Notes |
+|Byte|  |  |  |  |  |  |  |    ||      |
++--+-+-+-+-+-+-+-+--++---+
+|00|1  1  0  1  1  0  0   0 || D8 |
++--+-------------+--++---+
+|01|0  0  0  0  0  0  0|PLAY||      |
++--+-------------+--++---+
+|02| SEARCH Target Address(MSB)     ||      |
++--+----------------++---+
+|03| SEARCH Target Address            ||      |
++--+----------------++---+
+|04| SEARCH Target Address            ||      |
++--+----------------++---+
+|05| SEARCH Target Address(LSB)     ||      |
++--+----------------++---+
+|06|0  0  0  0  0  0  0   0 || 00 |
++--+----------------++---+
+|07|0  0  0  0  0  0  0   0 || 00 |
++--+----------------++---+
+|08|0  0  0  0  0  0  0   0 || 00 |
++--+---+------------++---+
+|09| TYPE |0  0  0  0  0   0 ||Control|
++--+---+------------++---+
+
+Seeks to the block specified by SEARCH destination address and enters PLAY or PAUSE state.
+PLAY: 0 = PAUSE after seeking; 1 = PLAY after seeking (playback through the end of the CD, with stereo/bilingual output determined by Audio Control Parameters, page 0EH).
+TYPE: 00B = SEARCH destination is a block address; 01B = MIN, SEC, FRAME, 0 in BCD; 10B = TNO, 0, 0, 0 in BCD; 11B = Unused.
+
+
+1-32 PLAY Command
+
++--+-+-+-+-+-+-+-+-++---+
+|Bit |7|6|5|4|3|2|1|0|| Notes |
+|Byte|  |  |  |  |  |  |  |  ||      |
++--+-+-+-+-+-+-+-+-++---+
+|00|1  1  0  1  1  0  0  1|| D9 |
++--+---------+-----++---+
+|01|0  0  0  0  0|PLAY  MODE||      |
++--+---------+-----++---+
+|02|   Playback End Address(MSB)   ||      |
++--+---------------++---+
+|03|   Playback End Address          ||      |
++--+---------------++---+
+|04|   Playback End Address          ||      |
++--+---------------++---+
+|05|   Playback End Address(LSB)   ||      |
++--+---------------++---+
+|06|0  0  0  0  0  0  0  0|| 00 |
++--+---------------++---+
+|07|0  0  0  0  0  0  0  0|| 00 |
++--+---------------++---+
+|08|0  0  0  0  0  0  0  0|| 00 |
++--+---+-----------++---+
+|09| TYPE |0  0  0  0  0  0||Control|
++--+---+-----------++---+
+
+Sets the ending address and playback mode for an audio track and begins playback.
+PLAY MODE: 000B = Enter PLAY state without sound (MUTE); 001B = Play only left channel (MAIN, output to both channels; bilingual support); 010B = Play only right channel (SUB, output to both channels; bilingual support); 011B = Stereo playback of left/right channels; 100B = Repeat stereo playback from the seek address current when the command is issued to the specified ending address; 101B = Play stereo while BUSY (can be terminated using an ABORT message); 111B = Unused.
+TYPE: 00B = ending address is a block address; 01B = MIN, SEC, FRAME, 0 in BCD; 10B = TNO, 0, 0, 0 in BCD; 11B = Unused.
+NOTE: On the PC-FX Board and PC-FXGA, playback may always be stereo even if PLAY MODE 000B, 001B, or 010B is selected (depends on connected drive). Normal completion status is returned after command completion.
+
+
+1-33 STILL Command
+
++--+-+-+-+-+-+-+-+-++--+
+|Bit |7|6|5|4|3|2|1|0||Notes|
+|Byte|  |  |  |  |  |  |  |  ||    |
++--+-+-+-+-+-+-+-+-++--+
+|00|1  1  0  1  1  0  1  0||DA|
++--+---------------++--+
+|01|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|02|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|03|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|04|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|05|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|06|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|07|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|08|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|09|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+
+Starts STILL operation during playback. To continue playback afterward, use PLAY or PAUSE/RESUME.
+
+
+1-34 SET  STOP-TIME Command
+
++--+-+-+-+-+-+-+-+-++--+
+|Bit |7|6|5|4|3|2|1|0||Notes|
+|Byte|  |  |  |  |  |  |  |  ||    |
++--+-+-+-+-+-+-+-+-++--+
+|00|1  1  0  1  1  0  1  1||DB|
++--+-----+---------++--+
+|01|0  0  0|  Set Time(minutes)  ||    |
++--+-----+---------++--+
+|02|       Set Time(seconds)         ||    |
++--+---------------++--+
+|03|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|04|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|05|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|06|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|07|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|08|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|09|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+
+Specifies the time interval between completion of a series of operations and transition to STOP state. Enter this time in BCD. A minutes:seconds value of 00:00 disables automatic transition to STOP. The default is ten minutes.
+NOTE: On PC-FX Board and PC-FXGA this command is ignored and returns normal completion status; the default setting is also undefined.
+
+
+1-35 EJECT Command
+
++--+-+-+-+-+-+-+-+---++--+
+|Bit |7|6|5|4|3|2|1|  0  ||Notes|
+|Byte|  |  |  |  |  |  |  |      ||    |
++--+-+-+-+-+-+-+-+---++--+
+|00|1  1  0  1  1  1  0    0  ||DC|
++--+-------------+---++--+
+|01|0  0  0  0  0  0  0|IMMED ||    |
++--+-------------+---++--+
+|02|0  0  0  0  0  0  0    0  ||00|
++--+-----------------++--+
+|03|0  0  0  0  0  0  0    0  ||00|
++--+-----------------++--+
+|04|0  0  0  0  0  0  0    0  ||00|
++--+-----------------++--+
+|05|0  0  0  0  0  0  0    0  ||00|
++--+-----------------++--+
+|06|0  0  0  0  0  0  0    0  ||00|
++--+-----------------++--+
+|07|0  0  0  0  0  0  0    0  ||00|
++--+-----------------++--+
+|08|0  0  0  0  0  0  0    0  ||00|
++--+-----------------++--+
+|09|0  0  0  0  0  0  0    0  ||00|
++--+-----------------++--+
+
+Places the CD in a state in which it can be removed.
+IMMED: 0 = Return status after command execution; 1 = Return status immediately upon receipt of the command, before execution.
+If the drive has no EJECT function, it returns CHECK CONDITION status.
+
+
+1-36 READ  SUBCODE-Q Command
+
++--+-+-+-+-+-+-+-+-++--+
+|Bit |7|6|5|4|3|2|1|0||Notes|
+|Byte|  |  |  |  |  |  |  |  ||    |
++--+-+-+-+-+-+-+-+-++--+
+|00|1  1  0  1  1  1  0  1||DD|
++--+-----+---------++--+
+|01|0  0  0|  Transfer Byte Count    ||    |
++--+-----+---------++--+
+|02|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|03|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|04|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|05|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|06|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|07|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|08|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|09|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+
+Transfers the current playback status and CD subcode Q channel address data to the initiator.
+
++--+-------+
+|00|Playback Status|
++--+-------+
+|01|CONTROL       |
++--+-------+
+|02|TNO           |
++--+-------+
+|03|INDEX         |
++--+-------+
+|04|MIN           |-+
++--+-------+  |
+|05|SEC           |  |Address Relative to TNO Start
++--+-------+  |
+|06|FRAME         |-+
++--+-------+
+|07|AMIN          |-+
++--+-------+  |
+|08|ASEC          |  |Absolute Address from Disc Start
++--+-------+  |
+|09|AFRAME        |-+
++--+-------+
+
+00 Playback Status
++----+----------------+
+| 00H | Playing |
++----+----------------+
+| 01H | STILL operation in progress |
++----+----------------+
+| 02H | Paused after AUDIO TRACK SEARCH |
++----+----------------+
+| 03H | Playback stopped |
++----+----------------+
+
+01 CONTROL
++-----+------------+------------+
+|      Value|          0            |          1            |
+|Bit    |                        |                        |
++-----+------------+------------+
+|    4    |Without Pre Emphasis    |With Pre Emphasis       |
++-----+------------+------------+
+|    5    |Digital Copy Prohibited |Digital Copy Permitted  |
++-----+------------+------------+
+|    6    |Audio Track             |Data Track              |
++-----+------------+------------+
+|    7    |2 Audio Channels        |4 Audio Channels        |
++-----+------------+------------+
+
+
+1-37 READ  TOC Command
+
++--+-+-+-+-+-+-+-+-++---+
+|Bit |7|6|5|4|3|2|1|0|| Notes |
+|Byte|  |  |  |  |  |  |  |  ||      |
++--+-+-+-+-+-+-+-+-++---+
+|00|1  1  0  1  1  1  1  0|| DE |
++--+-----------+---++---+
+|01|0  0  0  0  0  0| TYPE ||      |
++--+-----------+---++---+
+|02|       00H/TNO            ||      |
++--+---------------++---+
+|03|0  0  0  0  0  0  0  0|| 00 |
++--+---------------++---+
+|04|0  0  0  0  0  0  0  0|| 00 |
++--+---------------++---+
+|05|0  0  0  0  0  0  0  0|| 00 |
++--+---------------++---+
+|06|0  0  0  0  0  0  0  0|| 00 |
++--+---------------++---+
+|07|0  0  0  0  0  0  0  0|| 00 |
++--+---------------++---+
+|08|0  0  0  0  0  0  0  0|| 00 |
++--+---------------++---+
+|09|0  0  0  0  0  0  0  0||Control|
++--+---------------++---+
+
+Transfers the TOC (Table of Contents) of the inserted CD to the initiator.
+TYPE: 00B = Transfer the disc's first and last track numbers; 01B = Transfer the disc's program end position (lead-out start); 10B = Transfer information about the track designated by Byte 02 TNO (BCD); 11B = Transfer TOC data according to Byte 02 TNO.
+TNO is valid only for TYPE=10B/11B; it specifies the relevant track number, etc., in BCD.
+The command transfers the currently loaded disc's TOC information in the DATA IN phase following COMMAND. Four bytes are transferred. If the drive is not READY, no data transfer occurs and CHECK CONDITION is returned. Byte 01 bits 1-0 (TYPE) select the information to transfer, as described below.
+
+(1) TYPE=00B: Transfers the disc's minimum track number (MIN-TNO) and maximum track number (MAX-TNO).
++--+-+-+-+-+-+-+-+-+
+|Bit |7|6|5|4|3|2|1|0|
+|Byte|  |  |  |  |  |  |  |  |
++--+-+-+-+-+-+-+-+-+
+|00|Disc Minimum Track No.(MIN-TNO)|
++--+---------------+
+|01|Disc Maximum Track No.(MAX-TNO)|
++--+---------------+
+|02|0  0  0  0  0  0  0  0|
++--+---------------+
+|03|0  0  0  0  0  0  0  0|
++--+---------------+
+
+(2) TYPE=01B: Transfers the subcode Q channel address at the disc program end (start of lead-out). The last logical block address returned by READ CAPACITY is this address converted to LBA and reduced by one block.
++--+-+-+-+-+-+-+-+-+
+|Bit |7|6|5|4|3|2|1|0|
+|Byte|  |  |  |  |  |  |  |  |
++--+-+-+-+-+-+-+-+-+
+|00|Lead-Out Start Subcode Q Address |
+|    |                        (AMIN)|
++--+---------------+
+|01|Lead-Out Start Subcode Q Address |
+|    |                        (ASEC)|
++--+---------------+
+|02|Lead-Out Start Subcode Q Address |
+|    |                      (AFRAME)|
++--+---------------+
+|03|0  0  0  0  0  0  0  0|
++--+---------------+
+
+(3) TYPE=10B: Transfers information for the track specified by Byte 02 TNO. TNO is two-digit BCD (01-99). If a track number greater than or equal to the highest track number on the disc, or less than or equal to the lowest track number on the disc, is designated, CHECK CONDITION status is returned.
++--+-+-+-+-+-+-+-+-+
+|Bit |7|6|5|4|3|2|1|0|
+|Byte|  |  |  |  |  |  |  |  |
++--+-+-+-+-+-+-+-+-+
+|00|  Specified Track Start Position(AMIN)     |
++--+---------------+
+|01|  Specified Track Start Position(ASEC)     |
++--+---------------+
+|02|  Specified Track Start Position(AFRAME)   |
++--+---------------+
+|03|  Specified Track Control Information     |
++--+---------------+
+
+(1) Bytes 00-02: start position of specified track (absolute-time subcode Q address). These are the track's starting address data, each expressed as two-digit BCD.
+(2) Byte 03: control information for the specified track.
+    =000000x0B ... The specified track is an AUDIO TRACK.
+    =000001x0B ... The specified track is a DATA TRACK.
+
+(4) TYPE=11B: Transfers the TOC (Table of Contents) data recorded in the lead-in area to the initiator. The formats for each TNO follow.
+
+(1) TNO=A0
+
+ D7                        D0
++---------------+
+|Transfer Byte Count(MSB)(=00H) |
++---------------+  2byte
+|Transfer Byte Count(LSB)(=0AH) |
++---------------+
+|                              |
+|First-Track-Number Information                  |  10byte
+|(POINT=A0H)                |
+|                              |
++---------------+
+
+(2) TNO=A1
+
+ D7                        D0
++---------------+
+|Transfer Byte Count(MSB)(=00H) |
++---------------+  2byte
+|Transfer Byte Count(LSB)(=0AH) |
++---------------+
+|                              |
+|Last-Track-Number Information                  |  10byte
+|(POINT=A1H)                |
+|                              |
++---------------+
+
+(3) TNO=A2
+
+ D7                        D0
++---------------+
+|Transfer Byte Count(MSB)(=00H) |
++---------------+  2byte
+|Transfer Byte Count(LSB)(=0AH) |
++---------------+
+|                              |
+|Lead-Out Time Information        |  10byte
+|(POINT=A2H)                |
+|                              |
++---------------+
+
+(4) TNO=B0
+
+ D7                        D0
++---------------+
+|Transfer Byte Count(MSB)(=00H) |
++---------------+  2byte
+|Transfer Byte Count(LSB)(=14H) |
++---------------+
+| Last session: POINT=B0H information | 10 bytes
+| POINT=B0H information |
++---------------+
+| Penultimate session: POINT=B0H information | 10 bytes
+| POINT=B0H information |
++---------------+
+
+
+(5) TNO=00
+
+ D7                        D0
++---------------+
+|Transfer Byte Count(MSB)          |
++---------------+  2byte
+|Transfer Byte Count(LSB)          |
++---------------+
+|First-Track-Number Information                  |  10byte
+|(POINT=A0H)                |
++---------------+
+|Last-Track-Number Information                  |  10byte
+|(POINT=A1H)                |
++---------------+
+|Lead-Out Time Information        |  10byte
+|(POINT=A2H)                |
++---------------+
+|First Track Start-Time Information          |  10byte
+|                              |
++---------------+
+|                              |
+|-----                    -----|
+|                              |
++---------------+
+|Last Track Start-Time Information          |  10byte
+|                              |
++---------------+
+
+Transfer Byte Count: The number of data bytes to transfer, excluding the two bytes of this field.
+For TNO=00, the byte count varies according to the number of tracks on the disc.
+(28H-3FCH, for 1-99 tracks).
+
+
+Description of the ten-byte entries for each TNO:
+
++-------+-------+
+|CONTROL       |0  0  0  0|
++-------+-------+
+|0  0  0  0  0  0  0  0|
++---------------+
+| POINT |  Indicates information type
++---------------+
+| MIN (minutes) | Except when TNO=B0H, the address at which the TOC information was written.
+| SEC (seconds) | This is an address within the TOC and has no special meaning.
+| FRAME (sector) |
++---------------+
+|0  0  0  0  0  0  0  0|
++---------------+
+|      PMIN              |
++---------------+
+| PSEC | Explained below
++---------------+
+|      PFRAME            |
++---------------+
+
+(1) POINT=A0H: POINT=A0H data in the TOC area (for a multisession disc, the innermost session's lead-in area).
+PMIN: first track number on the disc.
+PSEC: DISC-ID (00H = CD-DA/CD-ROM; 10H = CD-I; 20H = CD-ROM XA).
+PFRM: (00).
+
+(2) POINT=A1H: POINT=A1H data in the TOC area (for a multisession disc, the outermost session's lead-in area).
+PMIN: last track number on the disc; PSEC: (00); PFRM: (00).
+
+(3) POINT=A2H: POINT=A2H data in the TOC area (for a multisession disc, the outermost session's lead-in area).
+PMIN: lead-out start time, minutes (two-digit BCD); PSEC: lead-out start time, seconds (two-digit BCD); PFRM: lead-out start time, sectors (two-digit BCD).
+
+(4) POINT=B0H (TNO=B0H) of the last session: the ten bytes depend on disc structure.
+(a) Ordinary disc: all ten bytes are 00H.
+(b) Hybrid single-session disc: subcode Q Mode 5, POINT=B0H information from the lead-in of session 1.
+(c) Hybrid multisession disc: subcode Q Mode 5, POINT=B0H information from the lead-in of the last session.
+
+(5) POINT=B0H (TNO=B0H) of the penultimate session: the ten bytes depend on disc structure.
+(a) Ordinary disc: all ten bytes are 00H.
+(b) Hybrid single-session disc: all ten bytes are 00H.
+(c) Hybrid multisession disc: subcode Q Mode 5, POINT=B0H information from the lead-in of the penultimate session.
+
+NOTE for Mode 5, POINT=B0H: MIN, SEC and FRAME indicate the start time of the next session's program area. Usually the first track of that session is two seconds after this. PMIN, PSEC and PFRAME indicate the latest possible lead-out-area start time and have no particular control significance.
+
+(6) Start-time information for each track (TNO=00H): PMIN = track start (minutes, two-digit BCD); PSEC = track start (seconds, two-digit BCD); PFRM = track start (sectors, two-digit BCD). POINT increments from the first track number through the last track number (two-digit BCD).
+NOTE: On the PC-FX Board and PC-FXGA the returned lead-out-area address is the actual address plus one.
+
+
+INTERRUPTING A READ COMMAND
+Normally a SCSI READ command cannot be interrupted until the host (PC-FX) has received all data. If a transfer must be interrupted while reading, for example, CD-ROM movie data, send an ABORT message to the CD-ROM drive.
+While reading, assert SCSI ATN (ATTENTION state). On entry into the MESSAGE OUT phase, send an ABORT message (06h) to the target CD-ROM drive. During the final REQ/ACK handshake of MESSAGE OUT, the host (PC-FX) deasserts ATN when REQ is asserted and ACK is deasserted. The target then enters BUS FREE, indicating acceptance of the message.
+Until the target enters MESSAGE OUT and receives the message, the host MUST continue accepting data (dummy reads). If the host stops accepting data, the bus state never changes.
+Thus, after ATN is asserted during data transfer, keep accepting data until MESSAGE OUT. Send ABORT from the host to the CD-ROM drive; after the target accepts the message, deassert ATN, and the target enters BUS FREE. READ is now interrupted.
+The drive only checks ATN at block boundaries during data transfer. Interrupting the SCSI handshake midway prevents the drive from noticing ATN and causes a timeout. Continue dummy handshakes until ATN is recognized to avoid this timeout.
+
+
+AUDIO PLAY
+Audio playback can be performed with 4*h and D*h commands. Use one of these three methods:
+(1) Issue a 4*h command by itself.
+(2) Issue D8h with PLAY bit=1 by itself.
+(3) Issue D8h with PLAY bit=0 followed by D9h, as a pair.
+These establish a playback start address and an ending address (method 2 uses the lead-out area), then play using the selected PLAY MODE (stereo, main, etc.). For methods 1 and 2, specify the mode with page 0Eh of command 15h; the default is stereo, and command 15h is unnecessary unless you are changing it. For method 3, specify PLAY MODE with D9h.
+If command 4Bh (PAUSE/RESUME), D2h (AUDIO SCAN), or DAh (STILL) is issued after PLAY END (the designated ending address is reached), error 2Ch: NOT AUDIO PLAY STATE is returned. In that case issue a valid audio-playback command.
+The CD-ROM drive does not remember its previous state and resume it after other commands (e.g., audio scan during pause, followed by automatic return to pause after PLAY END). Each program must manage such state changes itself.
+
+Notes on addressing for PLAY commands:
+(1) When playing by track number, use the desired track number plus one as the ending address. This cannot represent playback of track 99, since 99+1=100 is not a valid track number; avoid producing 99-track CDs. If you must play such a disc, specify the end address (lead-out minus one) as an LBA or absolute time (ATIME), or issue D8h (PLAY bit=1) by itself.
+(2) Command 48h can play from a specified index, but specifying an index not present on the disc causes endless searching without an error. Generally use only index 1; before using another index, verify that the disc actually contains that track and index number.
+
+
+=======================================
+
+CHAPTER 2. SUBCHANNEL DATA REFERENCE
+
+
+Subchannel data consists of a four-byte header (Subchannel Data Header), followed by data (Subchannel Data Block). The contents differ according to the Subchannel Data Format Code.
+
+
+2-1 Sub-Q  Channel  Data(Data  Format  00h)
+
++--+---+--+--+--+--+--+--+--+
+|00| 7 | 6 | 5 | 4 | 3 | 2 | 1 | 0 |
++--+---+--+--+--+--+--+--+--+
+| 0 |                    Reserved                    |
++--+------------------------+
+| 1 |                  Playback Status                |
++--+------------------------+
+| 2 |(MSB)   Subchannel Data Length              |
+|    |                                                |
+| 3 |                                         (LSB)|
++--+------------------------+
+| 4 | Subchannel Data Format Code(00h)  |
++--+------------+-----------+
+| 5 |          ADR           |      Control         |
++--+------------+-----------+
+| 6 |                 Track Number                   |
++--+------------------------+
+| 7 |               Index Number                 |
++--+------------------------+
+| 8 |(MSB)     Absolute Address                   |
+|    |                                                |
+|11|                                         (LSB)|
++--+------------------------+
+|12|(MSB)   Track-Relative Address                |
+|    |                                                |
+|15|                                         (LSB)|
++--+---+--------------------+
+|16|MCval |              Reserved                  |
++--+---+--------------------+
+|17|(MSB)   Media Catalog Number                |
+|    |                                                |
+|31|                                         (LSB)|
++--+---+--------------------+
+|32|TCval |               Reserved                 |
++--+---+--------------------+
+|33|(MSB)      Track ISRC Code                |
+|    |                                                |
+|47|                                         (LSB)|
++--+------------------------+
+
+Playback status: Indicates the current playback condition.
+11h = Audio playing; 12h = Audio paused; 13h = Audio playback ended; 14h = Audio playback terminated with error; 15h = No status.
+ADR: Type of subchannel Q data at the current position: 00h = No information; 01h = Current position data; 02h = Media catalog number; 03h = ISRC code.
+CONTROL: Bit 0: 0 = Audio without pre-emphasis, 1 = Audio with pre-emphasis. Bit 1: 0 = Digital copying prohibited, 1 = Digital copying permitted. Bit 2: 0 = Audio track, 1 = Data track. Bit 3: 0 = Two-channel audio, 1 = Four-channel audio.
+Track Number: Current track number.
+Index Number: Current index number.
+Absolute Address: Address from the start of the disc; when in MSF format, binary 0, minutes, seconds, frames, in that order.
+Track-Relative Address: Address relative to the beginning of the current track; MSF uses binary 0, minutes, seconds, frames.
+MCVal (Media Catalog Valid): When this bit is 1, the media-catalog-number field is valid.
+Media Catalog Number: The disc's media catalog number (POS/barcode), returned as ASCII, with remaining data set to 00H. The catalog number differs for each disc.
+TCVal (Track Code Valid): When this bit is 1, the track ISRC field is valid.
+Track ISRC Code: ISRC returned as ASCII, with remaining bytes 00H.
+NOTE: On PC-FX Board and PC-FXGA, the Track ISRC Code returns 'FX-98IF', with the remaining bytes set to 00H.
+
+
+2-2 CD-ROM  Current  Position  Data(Data  Format  01h)
+
++--+--+--+--+--+--+--+--+--+
+|00| 7 | 6 | 5 | 4 | 3 | 2 | 1 | 0 |
++--+--+--+--+--+--+--+--+--+
+| 0 |                  Reserved                    |
++--+-----------------------+
+| 1 |                Playback Status                |
++--+-----------------------+
+| 2 |(MSB)  Subchannel Data Length             |
+|    |                                              |
+| 3 |                                       (LSB)|
++--+-----------------------+
+| 4 |Subchannel Data Format Code(00h) |
++--+-----------+-----------+
+| 5 |          ADR         |      Control         |
++--+-----------+-----------+
+| 6 |                 Track Number                 |
++--+-----------------------+
+| 7 |               Index Number               |
++--+-----------------------+
+| 8 |(MSB)     Absolute Address                 |
+|    |                                              |
+|11|                                       (LSB)|
++--+-----------------------+
+|12|(MSB)  Track-Relative Address               |
+|    |                                              |
+|15|                                       (LSB)|
++--+-----------------------+
+
+
+2-3 Media  Catalog  Number  Data(Data  Format  02h)
+
++--+---+--+--+--+--+--+--+--+
+|00| 7 | 6 | 5 | 4 | 3 | 2 | 1 | 0 |
++--+---+--+--+--+--+--+--+--+
+| 0 |                   Reserved                     |
++--+------------------------+
+| 1 |                 Playback Status                 |
++--+------------------------+
+| 2 |(MSB)   Subchannel Data Length              |
+|    |                                                |
+| 3 |                                         (LSB)|
++--+------------------------+
+| 4 | Subchannel Data Format Code(00h)  |
++--+------------------------+
+| 5 |                   Reserved                     |
++--+------------------------+
+| 6 |                   Reserved                     |
++--+------------------------+
+| 7 |                   Reserved                     |
++--+---+--------------------+
+| 8 | MCval|              Reserved                  |
++--+---+--------------------+
+| 9 |(MSB)   Media Catalog Number                |
+|    |                                                |
+|23|                                         (LSB)|
++--+------------------------+
+
+
+2-4 International  Standard  Recording  Code  Data
+        (Data  Format  03h)
+
++--+---+--+--+--+--+--+--+--+
+|00| 7 | 6 | 5 | 4 | 3 | 2 | 1 | 0 |
++--+---+--+--+--+--+--+--+--+
+| 0 |                   Reserved                     |
++--+------------------------+
+| 1 |                 Playback Status                 |
++--+------------------------+
+| 2 |(MSB)   Subchannel Data Length              |
+|    |                                                |
+| 3 |                                         (LSB)|
++--+------------------------+
+| 4 | Subchannel Data Format Code(00h)  |
++--+------------+-----------+
+| 5 |          ADR           |      Control         |
++--+------------+-----------+
+| 6 |                 Track Number                   |
++--+------------------------+
+| 7 |                   Reserved                   |
++--+---+--------------------+
+| 8 | TCval|               Reserved                |
++--+---+--------------------+
+| 9 |(MSB)      Track ISRC Code                |
+|    |                                                |
+|23|                                         (LSB)|
++--+------------------------+
+
+
+=======================================
+
+CHAPTER 3. PARAMETER LIST REFERENCE (SCSI-2 COMPLIANT)
+
+
+3-1 Mode Select Data Header
+
++--+-+-+-+-+-+-+-+-++---+
+|Bit |7|6|5|4|3|2|1|0|| Notes |
+|Byte|  |  |  |  |  |  |  |  ||      |
++--+-+-+-+-+-+-+-+-++---+
+|00|          Reserved            || 00 |
+|  |0  0  0  0  0  0  0  0||      |
++--+---------------++---+
+|01|        Medium Type           || 00 |
+|    |0  0  0  0  0  0  0  0||      |
++--+---------------++---+
+|02|   Drive Specific Parameter   || 00 |
+|    |0  0  0  0  0  0  0  0||      |
++--+---------------++---+
+|03|   Block  Descriptor  Length  ||00/ |
+|    |0  0  0  0  0/1 0  0  0||08  |
++--+---------------++---+
+
+If the Block Descriptor Length (fourth byte) is 00H, the following data is a page descriptor. If it is 08H, an eight-byte block descriptor precedes the page descriptor.
+
+
+3-2 Mode Sense Data Header
+
++--+-+-+-+-+-+-+-+-++---+
+|Bit |7|6|5|4|3|2|1|0|| Notes |
+|Byte|  |  |  |  |  |  |  |  ||      |
++--+-+-+-+-+-+-+-+-++---+
+|00|     Sense  Data  Length      ||      |
++--+---------------++---+
+|01|        Medium Type           || 00 |
+|    |0  0  0  0  0  0  0  0||      |
++--+---------------++---+
+|02|   Drive Specific Parameter   || 00 |
+|    |0  0  0  0  0  0  0  0||      |
++--+---------------++---+
+|03|   Block  Descriptor  Length  ||00/ |
+|    |0  0  0  0  0/1 0  0  0||08  |
++--+---------------++---+
+
+Sense Data Length (first byte) is the total number of data bytes excluding itself. Its value depends on DBD and the page code, not on the transfer-byte count in the CDB. When DBD (Disable Block Descriptor) in the CDB is 0, Block Descriptor Length=08H and an eight-byte block descriptor follows the header. When DBD=1, it is 00H and the page descriptor follows immediately.
+
+
+3-3 Block Descriptor
+
++--+-+-+-+-+-+-+-+-++--+
+|Bit |7|6|5|4|3|2|1|0||Notes|
+|Byte|  |  |  |  |  |  |  |  ||    |
++--+-+-+-+-+-+-+-+-++--+
+|00| Density  Code                ||  |
++--+---------------++--+ -+
+|01| Maximum Block Count(MSB)        ||  |   |
++--+---------------++--+   | Valid only for MODE SENSE
+|02| Maximum Block Count               ||  |   | 
++--+---------------++--+   | Unused in MODE SELECT
+|03| Maximum Block Count(LSB)        ||  |   |
++--+---------------++--+ -+
+|04|0  0  0  0  0  0  0  0||00|
++--+---------------++--+
+|05| Bytes per Block(MSB)  ||  |
++--+---------------++--+
+|06| Bytes per Block         ||  |
++--+---------------++--+
+|07| Bytes per Block(LSB)  ||  |
++--+---------------++--+
+
+
+(1) Density Code 00H: CD-ROM media mode.
+
++----+-----+-------+--+---+------+
+|SYNC(12)| HEADER(4)|User Data(2048)|0(8)|EDC(4)|Error Correction(276)| MODE1
++----+-----+-------+--+---+------+
+|        |          |             User Data(2336)             | MODE2
++----+-----+---------------------+
+<---- 2048 ---->  Permitted block lengths:
+<---------------- 2336 ---------------->  bytes per block
+<------------------------ 2340 ------------------------>
+
+
+(2) Density Code 81H: CD-ROM XA media mode.
+
++---+----+-----+------+---+------+
+|SYNC |HEADER  |SUB HEADER|User Data    |EDC   |Error Correction     | FORM1
+|  (12)|    (4) |       (8)|      (2048)|   (4)|      (276) |
++---+----+-----+------+---+--+---+  
+|      |        |          |    User Data(2324)        |EDC(4)| FORM2
++---+----+-----+-------------+---+
+                              ←---2048→
+                   ←---------2056→
+                               ←---2324-------→
+                   ←--------2332--------→
+                   ←--------2336------------→
+         ←-------------2340------------→
+
+
+3-4 Page 29H (Buffer Utilization Parameters)
+
++--+-+-+-+-+-+-+-+-++--+
+|Bit |7|6|5|4|3|2|1|0||Notes|
+|Byte|  |  |  |  |  |  |  |  ||    |
++--+-+-+-+-+-+-+-+-++--+
+|00|0  0  1  0  1  0  0  1||29|
++--+---------------++--+
+|01|     Page Length      ||01|
+|  |0  0  0  0  0  0  0  1||  |
++--+---------------++--+
+|02| Read-Ahead Ring Buffer Capacity ||00|
++--+---------------++--+
+
+Specifies how the CD-ROM's RAM is used. Allowed capacities for the read-ahead ring buffer (default 0): 0 = 256 KB; 1 = 128 KB; 2 = no read-ahead ring buffer. Issuing MODE SELECT with this page initializes buffer management and disables the read-ahead ring buffer.
+NOTE: Always specify 0 (256 KB) for the read-ahead ring buffer capacity.
+
+
+3-5 Page 2AH (Error Count Parameters)
+
++--+-+-+-+-+-+-+-+-++--+
+|Bit |7|6|5|4|3|2|1|0||Notes|
+|Byte|  |  |  |  |  |  |  |  ||    |
++--+-+-+-+-+-+-+-+-++--+
+|00|0  0  1  0  1  0  1  0||2A|
++--+---------------++--+
+|01|     Page Length      ||02|
+|  |0  0  0  0  0  0  1 0||  |
++--+---------------++--+
+|02| Error Count Value(MSB)      ||  |
++--+---------------++--+
+|03| Error Count Value(LSB)      ||  |
++--+---------------++--+
+
+Returns the count of errors processed within the CD-ROM drive. When setting this parameter, normally specify zero to clear the counter. These are ECC errors during data reads; each error is counted once regardless of the retry count. After clearing with MODE SELECT page 2AH, ECC errors during READ (6-, 10-, or 12-byte commands) and VERIFY (10- or 12-byte commands) are counted. Use MODE SENSE with this page to read the cumulative error count.
+
+
+3-6 Page 2BH (Pitch Control Parameters)
+
++--+-+-+-+-+-+-+-+-++--+
+|Bit |7|6|5|4|3|2|1|0||Notes|
+|Byte|  |  |  |  |  |  |  |  ||    |
++--+-+-+-+-+-+-+-+-++--+
+|00|0  0  1  0  1  0  1  1||2B|
++--+---------------++--+
+|01|     Page Length      ||01|
+|  |0  0  0  0  0  0  0  1||  |
++--+---------------++--+
+|02| Pitch-Control Value         ||  |
++--+---------------++--+
+
+Sets the pitch-control value during PLAY. Each unit corresponds to 1%; the adjustment range is -10% to +10% (F6H through 0AH). The parameter may be set during or outside PLAY, including STOP, and remains in effect for the next PLAY command after STOP. Power-on or SCSI bus reset restores the default 00H.
+NOTE: On PC-FX Board and PC-FXGA this command does not alter pitch; it returns normal completion status.
+
+
+3-7 Page 0EH (Audio Control Parameters)
+
++--+-+-+-+-+-+--+-+-++--+
+|Bit |7|6|5|4|3| 2 |1|0||Notes|
+|Byte|  |  |  |  |  |   |  |  ||    |
++--+-+-+-+-+-+--+-+-++--+
+|00|0  0  0  0  1   1   1  0||0E|
++--+----------------++--+
+|01|0  0  0  0  1   1   1  0||0E|
++--+---------+--+---++--+
+|02|0  0  0  0  0|IMM |0  0||  |
+|    |         |ED  |     ||  |
++--+---------+--+---++--+
+|03|0  0  0  0  0   0   0  0||00|
++--+----------------++--+
+|04|0  0  0  0  0   0   0  0||00|
++--+----------------++--+
+|05|0  0  0  0  0   0   0  0||00|
++--+----------------++--+
+|06|0  0  0  0  0   0   0  0||00|
++--+----------------++--+
+|07|0  0  0  0  0   0   0  0||00|
++--+-------+--------++--+
+|08|0  0  0  0|  Port0 Control ||  |(L)
++--+-------+--------++--+
+|09|1  1  1  1  1   1   1  1||FF|
++--+-------+--------++--+
+|10|0  0  0  0|  Port1 Control ||  |(R)
++--+-------+--------++--+
+|11|1  1  1  1  1   1   1  1||FF|
++--+----------------++--+
+|12|0  0  0  0  0   0   0  0||00|
++--+----------------++--+
+|13|0  0  0  0  0   0   0  0||00|
++--+----------------++--+
+|14|0  0  0  0  0   0   0  0||00|
++--+----------------++--+
+|15|0  0  0  0  0   0   0  0||00|
++--+----------------++--+
+
+IMMED: 0 = Commands 47, 48, 49 and A9 return status after playback finishes; 1 = those commands return status after playback starts.
+Control: 0000b = Silent playback; 0001b = Output channel 0 through that port; 0010b = Output channel 1 through that port. The channel/port combinations are shown above. Reversed output and other combinations not listed above are errors.
+The setting can be changed during or outside PLAY and is retained after STOP for the next PLAY command. Power-on or SCSI reset restores defaults (IMMED=1, STEREO).
+NOTE: PC-FX Board and PC-FXGA may always play stereo depending on the connected drive. Normal completion status is returned after execution.
++--------+-----+-----+-----+-----+
+|                |  MUTE    |  MAIN    |  SUB     | STEREO   |
++--------+-----+-----+-----+-----+
+|Port  0  Control| 0000 | 0001 | 0010 | 0001 |
++--------+-----+-----+-----+-----+
+|Port  1  Control| 0000 | 0001 | 0010 | 0010 |
++--------+-----+-----+-----+-----+
+
+
+=======================================
+
+CHAPTER 4. VENDOR-UNIQUE PARAMETER LIST REFERENCE
+
+The vendor-unique MODE SELECT parameter list is shown below.
+
++--+-+-+-+-+-+-+-+-+
+|Bit |7|6|5|4|3|2|1|0|
+|Byte|  |  |  |  |  |  |  |  |
++--+-+-+-+-+-+-+-+-+
+|00|0  0  0  0  0  0  0  0|
++--+---------------+
+|01|0  0  0  0  0  0  0  0|
++--+---------------+
+|02|0  0  0  0  0  0  0  0|
++--+---------------+
+|03| Block Descriptor Length (=00H) |
++--+-+-+-----+-+---+
+|04|XA|SH|0  0  0|EC|  EJ  |
++--+-+-+-----+-+---+
+|05|0  0 0  0  0  0  0  0|
++--+---------------+
+|06|0  0  0  0  0  0  0  0|
++--+---------------+
+|07|0  0  0  0  0  0  0  0|
++--+---------------+
+|08|0  0  0  0  0  0  0  0|
++--+-------+-------+
+|09|0  0  0  0|Retry Count  |
++--+-------+-------+
+
+(1) Byte 03: Block Descriptor Length. Specify 00H (no block descriptor).
+(2) Byte 04, bit 7, XA: Specifies CD-ROM/XA format. XA=0B selects CD-ROM format; XA=1B selects XA format.
+(3) Byte 04, bit 6, SH: Valid only if XA=1B; specifies whether to transfer the subheader. SH=0B transfers it; SH=1B does not transfer it.
+(4) Byte 04, bit 2, EC: Selects error correction. EC=0B performs correction; EC=1B does not.
+(5) Byte 04, bits 1-0, EJ: Specifies each block's data and transfer contents. The processing based on XA/SH/EC and disc format is shown below.
+
+XA bit = 0
++-+-+-+-+---------------+
+|  |  |  |  |     Disc Format     |
+|  |  |  |  +---------------+
+|XA|SH|EC|EJ|     MODE1/MODE2  *1          |
+|  |  | |  +-------+-------+
+|  |  | |  | Transfer Byte Count | Error Correction   |
++-+-+-+-+-------+-------+
+|  |  | |00|     2048     |     ○       |
+|  |  | +-+-------+-------+
+|  |  | |01|     2048     |     ○       |
+|  |  |0 +-+-------+-------+
+|  |  | |10|     2336     |     ○       |
+|  |  | +-+-------+-------+
+|  |  | |11|     2340     |     ○       |
+|0 |X +-+-+-------+-------+
+|  |  | |00|     2048     |     ○       |
+|  |  | +-+-------+-------+
+|  |  | |01|     2048     |     ○       |
+|  |  |1 +-+-------+-------+
+|  |  | |10|     2336     |     ○       |
+|  |  | +-+-------+-------+
+|  |  | |11|     2340     |     ○       |
++-+-+-+-+-------+-------+
+*1 Because Mode 1 and Mode 2 cannot be distinguished, the byte count for Mode 1 is used.
+Circle = Error correction performed; cross = No error correction; dash = Return CHECK CONDITION.
+
+   12     4       2048     8    4      276
+ +--+---+----+-+--+-----+
+ |    |      |        |  |    |Error Correction|
+ |SYNC| Header |User Data| 0| EDC+--+--+
+ |    |      |        |  |    |  P | Q  |
+ +--+---+----+-+--+--+--+
+        |    |          |
+               +----+          |
+  2048          |User Data|          |
+                +----+          |
+        |    |          |
+                +----+----------+
+  2338          |User Data|     Undefined(288)     |
+                +----+----------+
+        |    |          |
+                +----+------------+
+  2340          |User Data|     Undefined(292)        |
+                +----+------------+
+
+XA bit = 1
++-+-+-+-+---------------+
+|  |  |  |  |     Disc Format     |
+|  |  |  |  +---------------+
+|XA|SH|EC|EJ| MODE1/MODE2/form1/form2  *2  |
+|  |  |  |  +-------+-------+
+|  |  |  |  | Transfer Byte Count | Error Correction   |
++-+-+-+-+-------+-------+
+|  |  |  |00|     2056     |     ○       |
+|  |  |  +-+-------+-------+
+|  |  |  |01|     2056     |     ○       |
+|  |  |0 +-+-------+-------+
+|  |  |  |10|     2336     |     ○       |
+|  |  |  +-+-------+-------+
+|  |  |  |11|     2340     |     ○       |
+|  |0 +-+-+-------+-------+
+|  |  |  |00|     2056     |     ○       |
+|  |  |  +-+-------+-------+
+|  |  |  |01|     2056     |     ○       |
+|  |  |1 +-+-------+-------+
+|  |  |  |10|     2336     |     ○       |
+|  |  |  +-+-------+-------+
+|  |  |  |11|     2340     |     ○       |
+|1 +-+-+-+-------+-------+
+|  |  |  |00|     2048     |     ○       |
+|  |  |  +-+-------+-------+
+|  |  |  |01|     2048     |     ○       |
+|  |  |0 +-+-------+-------+
+|  |  |  |10|     2336     |     ○       |
+|  |  |  +-+-------+-------+
+|  |  |  |11|     2340     |     ○       |
+|  |1 +-+-+-------+-------+
+|  |  |  |00|     2048     |     ○       |
+|  |  |  +-+-------+-------+
+|  |  |  |01|     2048     |     ○       |
+|  |  |1 +-+-------+-------+
+|  |  |  |10|     2336     |     ○       |
+|  |  |  +-+-------+-------+
+|  |  |  |11|     2340     |     ○       |
++-+-+-+-+-------+-------+
+*2 Because Mode 1, Mode 2, Form 1 and Form 2 cannot be distinguished, the transfer byte count for Form 1 is used.
+Circle = Error correction performed; cross = No error correction; dash = Return CHECK CONDITION.
+
+     12     4        8         2048       4      276
+  +--+--+----+-----+--+-----+
+  |    |    |        |          |    |Error Correction|
+  |SYNC|Header|Subheader | User Data |EDC +--+--+
+  |    |    |        |          |    | P  | Q  |
+  +--+--+----+-----+--+--+--+
+                        |     |
+                        +-----+
+  2048                  | User Data |
+                        +-----+
+                        |     |
+                        +-----+-----+
+  2056                  | User Data | Undefined(8) |
+                        +-----+-----+
+                        |     |
+                        +-----+--------+
+  2338                  | User Data |   Undefined(288)    |
+                        +-----+--------+
+                        |     |
+                       +-----+----------+
+  2340                  | User Data |   Undefined(292)        |
+                        +-----+----------+
+
+(6) Byte 09: Retry Count. Sets the allowed number of retries (rereads of a target block after an error). The maximum is 15; a count of zero disables retrying.
+Once set, each mode remains effective until MODE SELECT is issued again. The defaults (also used when Parameter List Length=00H) are:
+(1) XA/SH/EC/EJ: For discs whose DISC ID is not 20H (CD-ROM XA): XA=0, SH=0, EC=0, EJ=00. For DISC ID=20H: XA=1, SH=1, EC=0, EJ=01. For DISC ID, see READ TOC.
+(2) Retry Count: 15 (0FH).
+
+
+The MODE SENSE data format and contents are shown below.
+
++--+-+-+-+-+-+-+-+-+
+|Bit |7|6|5|4|3|2|1|0|
+|Byte|  |  |  |  |  |  |  |  |
++--+-+-+-+-+-+-+-+-+
+|00|Mode Sense Data Length(=09H)|
++--+---------------+
+|01|     Media Type         |
++--+-+-----------+-+
+|02|WP|0  0  0  0  0  0|0|
++--+-+-----------+-+
+|03| Block Descriptor Length (=00H) |
++--+-+-+-----+-+---+
+|04|XA|SH|0  0  0|EC|  EJ  |
++--+-+-+-----+-+---+
+|05|0  0  0  0  0  0  0  0|
++--+---------------+
+|06|0  0  0  0  0  0  0  0|
++--+---------------+
+|07|0  0  0  0  0  0  0  0|
++--+---------------+
+|08|0  0  0  0  0  0  0  0|
++--+-------+-------+
+|09|0  0  0  0|Retry Count  |
++--+-------+-------+
+
+(1) Byte 00: Mode Sense Data Length.
+(2) Byte 01: Media Type.
+(3) Byte 02, bit 7: WP.
+(4) Byte 03: Block Descriptor Length.
+(5) Bytes 04/09: See MODE SELECT.
+
+
+=======================================
+
+CHAPTER 5. SENSE DATA REFERENCE
+
+
+The statuses are described below.
+(1) GOOD status (00000000B): Command execution completed successfully.
+(2) CHECK CONDITION status (00000010B): Returned to the initiator upon an error or abnormal condition, including: an incorrect operation by the initiator; an unexecutable command; a drive hardware error; or an error causing abnormal command termination. The drive generates sense data describing the error. The initiator can issue REQUEST SENSE to retrieve and inspect it.
+(3) BUSY status (00001000B): The drive cannot accept a command because it is processing a request from another initiator or is busy performing a seek or similar operation.
+(4) RESERVATION CONFLICT status (00011000B): Another initiator has reserved the drive; it is unavailable until that reservation is released.
+
+
+5-1 Sense Data
+
+Sense data provides detailed information about CD-ROM drive errors and is valid when CHECK CONDITION is returned. The initiator reads it using REQUEST SENSE. All drive sense data is Extended Sense Data (ERROR CLASS=7) and is 18 bytes long. The format for ERROR CLASS=7, ERROR CODE=0 is shown below.
+
++--+---+--+--+--+--+--+--+--+
+|Bit |  7  | 6 | 5 | 4 | 3 | 2 | 1 | 0 |
+|Byte|      |    |    |    |    |    |    |    |
++--+---+--+--+--+--+--+--+--+
+|00|Valid |      Error Code (70h)         |
++--+---+--------------------+
+|01|                Reserved              |
++--+------------+-----------+
+|02|  Reserved           |     Sense Key        |
++--+------------+-----------+
+|03|(MSB)                                         |
++--+----     Information Bytes           ---+
+|06|                                          (LSB)|
++--+------------------------+
+|07|          Additonal Sense Length (0Ah)         |
++--+------+--------+--------+
+|08| Reserved   |   Device ID    |   Reserved     |
++--+---+--+-----+--+--------+
+|09|  0  |Sub Error Class |   Sub Error Code     |
++--+---+--------+-----------+
+|10|               Reserved                        |
++--+------------------------+
+|11|               Reserved                        |
++--+---+--------+-----------+
+|12| 0   |Sub Error Class |   Sub Error Code     |
++--+---+--------+-----------+
+|13|                                               |
++--+----       Reserved                  ---+
+|17|                                               |
++--+------------------------+
+Table 1. Structure of Sense Data
+
+
+Meanings of Extended Sense Data parameters:
+(1) Byte 00, bit 7, VALID: When 1, the information in bytes 03-06 is valid.
+(2) Byte 02, SENSE KEY: Indicates the cause of the error. For details see Table 2, SUB ERROR CLASS/CODE.
+(3) Bytes 03-06, INFORMATION BYTE: Valid only when VALID=1; contains the error address. Depending on the command that caused the error, the address is one of: (1) logical block address; (2) CD-ROM header address or CD subcode Q absolute-time address; (3) TNO (track number). The corresponding layouts follow.
+(4) Byte 07, ADDITIONAL SENSE LENGTH: Number of subsequent parameter bytes; always 0AH.
+(5) Byte 08, bits 5-3, DEVICE ID: CD-ROM drive SCSI ID; fixed at 010B.
+(6) Bytes 09 and 12, bits 6-0, SUB ERROR CLASS/CODE: Detailed error code. Bytes 09 and 12 contain the same information, but use Byte 12 whenever possible. See Table 2, SUB ERROR CLASS/CODE.
++--+-+-+-+-+-+-+-+-+
+|Bit |7|6|5|4|3|2|1|0|
+|Byte|  |  |  |  |  |  |  |  |
++--+-+-+-+-+-+-+-+-+
+|03| Logical Block Address(MSB) |
++--+---------------+
+|04| Logical Block Address     |
++--+---------------+
+|05| Logical Block Address     |
++--+---------------+
+|06| Logical Block Address(LSB) |
++--+---------------+
++--+-+-+-+-+-+-+-+-+
+|Bit |7|6|5|4|3|2|1|0|
+|Byte|  |  |  |  |  |  |  |  |
++--+-+-+-+-+-+-+-+-+
+|03|Header/ATIME(MIN)       |
++--+---------------+
+|04|Header/ATIME(SEC)     |
++--+---------------+
+|05|Header/ATIME(BLOCK/FRAME)|
++--+---------------+
+|06|0  0  0  0  0  0  0  0|
++--+---------------+
++--+-+-+-+-+-+-+-+-+
+|Bit |7|6|5|4|3|2|1|0|
+|Byte|  |  |  |  |  |  |  |  |
++--+-+-+-+-+-+-+-+-+
+|03| TNO(Track Number)               |
++--+---------------+
+|04|0  0  0  0  0  0  0  0|
++--+---------------+
+|05|0  0  0  0  0  0  0  0|
++--+---------------+
+|06|0  0  0  0  0  0  0  0|
++--+---------------+
+
+
+5-2. Table 1: SENSE KEY
+
+| SENSE KEY | Name | Meaning |
+|---|---|---|
+| 0H | NO SENSE | No specific sense key exists for transfer. This includes successful completion of a command executed before REQUEST SENSE. |
+| 1H | (Unused) | Unused. |
+| 2H | NOT READY | The CD-ROM drive is not READY. |
+| 3H | MEDIUM ERROR | An error occurred because of a damaged disc or similar medium defect. |
+| 4H | HARDWARE ERROR | The drive detected an unrecoverable hardware error during command execution or a self-test. |
+| 5H | ILLEGAL REQUEST | A parameter in the supplied CDB or transferred parameter list is invalid; the requested command cannot be executed; or a logical unit number other than 000B was specified. The drive's controller and drive unit are integrated, so its LUN is fixed at 000B. |
+| 6H | UNIT ATTENTION | The disc was changed, or the drive was reset by BUS DEVICE RESET message or a RESET condition. |
+| 7H | (Unused) | Unused. |
+| 8H | (Unused) | Unused. |
+| 9H | (Unused) | Unused. |
+| AH | (Unused) | Unused. |
+| BH | ABORTED COMMAND | The drive terminated a command abnormally. The initiator can attempt recovery by issuing the command again. |
+| CH | (Unused) | Unused. |
+| DH | (Unused) | Unused. |
+| EH | (Unused) | Unused. |
+| FH | (Reserved) | Reserved. |
+
+5-3. Table 2: SUB ERROR CLASS / CODE
+
+The original table provides 16 code slots (0H-FH) for each of the four sub-error classes (0H-3H). A dash means the name, description, and sense-key fields are unspecified in the original.
+
+| SUB E-CLASS | SUB E-CODE | Name | Meaning | SENSE KEY |
+|---|---|---|---|---|
+| 0H | 0H | NO SENSE | No valid sense byte is held, or the sense data contains no error information. | 0 |
+| 0H | 1H | — | — | — |
+| 0H | 2H | — | — | — |
+| 0H | 3H | — | — | — |
+| 0H | 4H | DRIVE NOT READY | The CD-ROM drive is not READY. | 2 |
+| 0H | 5H | — | — | — |
+| 0H | 6H | — | — | — |
+| 0H | 7H | — | — | — |
+| 0H | 8H | — | — | — |
+| 0H | 9H | — | — | — |
+| 0H | AH | — | — | — |
+| 0H | BH | NO DISC | No disc is inserted. | 2 |
+| 0H | CH | — | — | — |
+| 0H | DH | DISC EJECT | The disc cartridge is in the ejected state. | 2 |
+| 0H | EH | — | — | — |
+| 0H | FH | — | — | — |
+| 1H | 0H | — | — | — |
+| 1H | 1H | DATA FIELD UNCORRECT | One or more uncorrectable errors occurred within a block. | 3 |
+| 1H | 2H | — | — | — |
+| 1H | 3H | — | — | — |
+| 1H | 4H | — | — | — |
+| 1H | 5H | SEEK ERROR | The seek did not complete within the prescribed time. | 3 |
+| 1H | 6H | HEADER READ ERROR | The header address for the target block address could not be detected. | 3 |
+| 1H | 7H | — | — | — |
+| 1H | 8H | — | — | — |
+| 1H | 9H | — | — | — |
+| 1H | AH | — | — | — |
+| 1H | BH | — | — | — |
+| 1H | CH | NOT DIGITAL AUDIO TRACK | The SEARCH target address of AUDIO TRACK SEARCH refers to a CD-ROM data area. | 3 |
+| 1H | DH | NOT CD-ROM DATA TRACK | The READ or SEEK target block address in READ, SEEK, READ EXTENDED or SEEK EXTENDED refers to an audio track. | 3 |
+| 1H | EH | — | — | — |
+| 1H | FH | — | — | — |
+| 2H | 0H | INVALID COMMAND | The operation code in the CDB is invalid. | 5 |
+| 2H | 1H | INVALID ADDRESS | The block address or subcode Q address in the CDB is invalid. | 5 |
+| 2H | 2H | INVALID PARAMETER | A parameter in the CDB is invalid. | 5 |
+| 2H | 3H | — | — | — |
+| 2H | 4H | INVALID COMMAND SEQUENCE | Commands were issued in an invalid order. | 5 |
+| 2H | 5H | END OF VOLUME | The requested block address or subcode Q address exceeds the disc's end. | 5 |
+| 2H | 6H | — | — | — |
+| 2H | 7H | INVALID REQUEST IN CDB | An EJECT operation was requested for a top-loading drive. | 5 |
+| 2H | 8H | UNIT ATTENTION | The disc was changed, except that this status is not set immediately after RESET. | 6 |
+| 2H | 9H | UNIT ATTENTION | A POWER ON RESET or BUS RESET occurred. | 6 |
+| 2H | AH | INVALID PARAMETER LIST | A parameter-list value received from the initiator by command request is invalid. | 5 |
+| 2H | BH | — | — | — |
+| 2H | CH | NOT AUDIO PLAY STATE | The CD-ROM drive is currently not playing an audio track. | 5 |
+| 2H | DH | INVALID MESSAGE | An invalid message was received during DATA IN/OUT. | 5 |
+| 2H | EH | — | — | — |
+| 2H | FH | INITIATOR'S ID UNDEFINED | RESERVE/RELEASE was issued without notification of the initiator's SCSI ID during SELECTION. | — |
+| 3H | 0H | PARITY ERROR | A parity error was detected on the data bus. | 4 |
+| 3H | 1H | — | — | — |
+| 3H | 2H | ABORT COMMAND | The CD-ROM drive terminated the command abnormally. | B |
+| 3H | 3H | — | — | — |
+| 3H | 4H | — | — | — |
+| 3H | 5H | — | — | — |
+| 3H | 6H | — | — | — |
+| 3H | 7H | — | — | — |
+| 3H | 8H | — | — | — |
+| 3H | 9H | — | — | — |
+| 3H | AH | — | — | — |
+| 3H | BH | — | — | — |
+| 3H | CH | — | — | — |
+| 3H | DH | — | — | — |
+| 3H | EH | INTERFACE TIMEOUT | The CD-ROM drive detected a timeout in interface processing. | 4 |
+| 3H | FH | — | — | — |
+
+=======================================
+
+COPYRIGHT AND REGISTERED TRADEMARKS
+- SCSICMD.TXT ("this software") is part of the PC-FXGA software development tools. Do not use it for purposes other than developing software for PC-FX or PC-FXGA.
+- Hudson Soft Co., Ltd. accepts no responsibility or liability for any direct or indirect damages resulting from use of this software.
+- Hudson Soft Co., Ltd. does not answer questions directly about operating procedures, technical content, or other matters concerning this software. Please refrain from contacting them.
+- Before using this software, carefully read the "Software Terms of Use."
+- Copyright in this software belongs to Hudson Soft Co., Ltd.
+MS-DOS is a registered trademark of Microsoft Corporation in the United States. Other company and product names appearing here are trademarks or registered trademarks of their respective owners.
+(C) 1996 HUDSON SOFT

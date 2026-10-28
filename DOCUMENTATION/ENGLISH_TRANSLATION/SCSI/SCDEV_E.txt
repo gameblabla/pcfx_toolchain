@@ -1,0 +1,496 @@
+PC-FXGA Authoring Software
+"GMAKER" Starter Kit Plus (Ver. 1.0)
+Explanation of "SCDEV.A"
+NEC Home Electronics, Ltd.
+April 8, 1996
+
+CONTENTS
+
+CHAPTER 1. SCSI LIBRARY OVERVIEW
+1.1	SCSI Library Segments
+1.2	Usage
+
+CHAPTER 2. SCSI LIBRARY FUNCTIONS
+2.1 Initialize the SCSI Interface                     init_scsi
+2.2 Reset the SCSI Bus                                   reset_scsi
+2.3 Send a Command to the Target System                   scsi
+2.4  DMA Completion Interrupt Handler for scsi/read28              scsi_dma_int
+2.5  Phase-Mismatch Interrupt Handler for scsi/read28   scsi_block_int
+2.6 Connect to the CD-ROM for read28                           open_read28
+2.7 Transfer Data from CD-ROM                               read28
+2.8 Terminate read28                                         close_read28
+2.9 Clear Memory Region to Zero                              bzero
+
+=======================================
+CHAPTER 1. OVERVIEW OF THE SCSI LIBRARY
+The SCSI library handles the low-level communication procedures for issuing commands to a target system and transferring data. It also supports DMA transfers, allowing data to be received in the background. It can be used to continuously play video and audio using the HuC6271 and HuC6230.
+
+
+1.1 SCSI Library Segments
+The SCSI library is placed in the following segments:
+Attribute        Segment name
+Code             scsi_code
+Data             scsi_data
+BSS              scsi_bss
+Zero page        None
+
+
+1.2 Usage
+Call the functions you need and link scdev.a at link time.
+Example:
+
+fxlk /cseg+scsi_code+dseg+scsi_data+bseg+scsi_bss src1.o src2.o scdev.a
+
+=======================================
+CHAPTER 2. SCSI LIBRARY FUNCTIONS
+2.1 Initialize the SCSI Interface
+Name:
+init_scsi
+
+C declaration:
+#include <scsi.h>
+
+void init_scsi(void);
+
+
+Assembler declaration:
+include "scsi.sh"
+
+call    init_scsi
+
+Description:
+Initializes the HuC6272 SCSI interface and resets the SCSI bus. It also initializes the SCSI library's working storage and makes the library available for use. Call this before using scsi or read28. Execute it before enabling HuC6272 interrupts.
+
+Related functions:
+int scsi(SCSI *scsi_cmd);
+void reset_scsi(void);
+int read28(unsigned long rbuf, int read_len);
+
+
+2.2 Reset the SCSI Bus
+Name:
+reset_scsi
+
+C declaration:
+#include <scsi.h>
+
+void reset_scsi(void);
+
+Assembler declaration:
+include "scsi.sh"
+
+call    reset_scsi
+
+Description:
+Outputs a reset signal onto the SCSI bus.
+
+Related functions:
+int scsi(SCSI *scsi_cmd);
+void init_scsi(void);
+int read28(unsigned long rbuf, int read_len);
+
+
+2.3 Send a Command to the Target System
+Name:
+scsi
+
+C declaration:
+#include <scsi.h>
+
+int scsi(SCSI *scsi_cmd);
+
+Assembler declaration:
+include "scsi.sh"
+
+mov.w   #AddressOfStructSCSI,ra0
+call    scsi
+
+Description:
+The scsi function sends a command to the target system and exchanges data with it. Set up the parameters in an SCSI structure before calling scsi. It returns -1 if read28 or READ_KRAM_DMA reading is in progress, or if selection fails; otherwise it returns 0 when the command is sent successfully.
+The structure SCSI used by scsi is defined as follows:
+
+struct scsi_cmd {
+ unsigned int istat;           /* initiator status */
+ unsigned int tstat;           /* target status */
+ unsigned int unit;            /* target unit no */
+ unsigned int mess;            /* message */
+ unsigned char *data;          /* address of data buffer */
+ unsigned int count;           /* data count */
+ unsigned int block;           /* block size */
+ unsigned int mode;            /* read mode */
+ unsigned char *cmd;           /* command data block */
+};
+typedef struct scsi_cmd SCSI;
+
+<istat>
+Returns the initiator status.
+
+bit7:INIT_OK
+Indicates that the command has completed. If any other status bit is set, an abnormal condition occurred in communication with the target.
+
+bit6:INIT_TO
+Indicates that selection timed out without a response from the target. Only the minimum timeout interval is provided; the caller may need to retry.
+
+bit5:INIT_DL
+Indicates a mismatch between the actual amount transferred and the size specified by count.
+
+bit4:INIT_BUSY
+Indicates that READ_KRAM_DMA is currently reading or read28 is in use.
+
+bit3:INIT_DMA
+Indicates that the SCSI bus phase changed during READ_KRAM_DMA, causing a DMA read to be aborted.
+
+#define INIT_OK 0x80            /* good */
+#define INIT_TO 0x40            /* time out */
+#define INIT_DL 0x20            /* bad data length */
+#define INIT_BUSY 0x10          /* scsi controller busy */
+#define INIT_DMA 0x08           /* DMA aborted */
+
+<tstat>
+Returns the target status. See the SCSI documentation and "Explanation of SCSI Commands" for details.
+
+#define TRGT_BUSY       0x8
+#define TRGT_CM         0x4
+#define TRGT_CC         0x2
+#define TRGT_GOOD       0x0
+
+<unit>
+Specifies the target ID bit. Normally the ID is 2, so specify 0x04.
+
+<mess>
+Returns a message from the target. scsi only returns the Command Complete message.
+
+<data>
+Specifies the source or destination buffer address. For READ_MRAM, give a main-memory address. For READ_KRAM or READ_KRAM_DMA, give the value to be written to the HuC6272 SCSI DMA Start Address Register (REG.9).
+
+<count>
+Specifies the number of bytes to transfer. For READ_MRAM this is the transfer byte count; for READ_KRAM or READ_KRAM_DMA, it is the value written to the HuC6272 SCSI KRAM DMA Byte Counter Register (REG.A). Due to system restrictions, specify an even number of bytes.
+
+<mode>
+Specifies the data-transfer mode for reading:
+READ_MRAM: Transfer to MRAM. Does not return until the transfer has finished.
+READ_KRAM: Transfer to KRAM. Does not return until the transfer has finished.
+READ_KRAM_DMA: Transfer to KRAM asynchronously from program execution; returns immediately. When finished, INIT_OK is set in istat. Call scsi_dma_int and scsi_block_int from the interrupt handler.
+
+Difference between READ_KRAM and READ_KRAM_DMA:
+Both use DMA from SCSI to KRAM; the only difference is when control returns to the calling program. READ_KRAM returns after the SCSI STATUS and MESSAGE phases are processed and the bus enters BUS FREE. READ_KRAM_DMA returns immediately after the bus enters DATA IN and SCSI DMA starts. To handle DMA completion and phase changes at the end of the transfer, the application's HuC6272 interrupt handler must call scsi_dma_int and scsi_block_int.
+
+<cmd>  
+Specifies a pointer to the CDB (Command Descriptor Block). For CDB details see the SCSI documentation and "Explanation of SCSI Commands."
+
+NOTES:
+Because of system restrictions, the system does not use SCSI arbitration and has no target functionality.
+Disconnect/Reconnect is unsupported.
+Linked commands are unsupported; always set the link bit to 0.
+Extended messages are unsupported; the only message received from the target is Command Complete.
+DATA IN can use either MRAM or KRAM, but DATA OUT can only originate from MRAM.
+The application must handle errors. In the event of CHECK CONDITION, for example, the application must issue REQUEST SENSE.
+For SCSI, refer to specifications such as JIS X 6051 and ISO 9316 or a SCSI reference book. For vendor-unique commands, see "Explanation of SCSI Commands."
+Install scsi_dma_int and scsi_block_int in interrupt handlers before calling this function.
+
+Related functions:
+void init_scsi(void);
+void reset_scsi(void);
+int scsi_dma_int(void);
+int scsi_block_int(void);
+
+Program example:
+#include <scsi.h>
+
+SCSI sccmd;
+unsigned char cdb[12];
+
+main()
+{
+SCSI *scc;
+
+/* Issue a TEST UNIT command */
+scc = &sccmd;
+bzero(scc, sizeof(SCSI));
+bzero(cdb, sizeof(cdb));
+scc->unit = CD_ID;
+scc->cmd = cdb;
+scsi(scc);
+}
+
+2.4 DMA Completion Interrupt Handler for scsi and read28
+Name:
+scsi_dma_int
+
+C declaration:
+#include <scsi.h>
+
+int scsi_dma_int(void);
+
+Assembler declaration:
+include "scsi.sh"
+
+call    scsi_dma_int
+
+Description:
+Performs DMA-transfer postprocessing for interrupt-driven DMA when scsi is called in READ_KRAM_DMA read mode or read28 is used. For other interrupt causes, it only clears the interrupt. Call this function from the interrupt handler when HuC6272 interrupt status SCDMA.I (bit 13) is on.
+Returns DMA_SCSI when reading via scsi/READ_KRAM_DMA; DMA_READ28 when reading via read28; DMA_OTHER (-1) for other causes.
+
+Related functions:
+int scsi(SCSI *scsi_cmd);
+int read28(unsigned long rbuf, int read_len);
+
+Program example:
+#include <system.h>
+#include <v93.h>
+#include <scsi.h>
+
+/* Interrupt handler */
+void king_intjob(){
+if (__INPORTH(IO_KING_SRL) & 0x2000){
+/* When KING interrupt status SCDMA.I (bit 13) is on */
+
+int stat;
+
+stat = scsi_dma_int();
+switch (stat) {
+case DMA_SCSI:    /* When read via scsi() READ_KRAM_DMAINT */
+:
+:
+break;
+case DMA_READ28:  /* When read via read28() */
+:
+:
+break;
+case DMA_OTHER:   /* Other cause */
+:
+:
+break;
+default:
+:
+:
+break;
+}
+}
+}
+
+
+2.5 Phase-Mismatch Interrupt Handler for scsi and read28
+Name:
+scsi_block_int
+
+
+C declaration:
+#include <scsi.h>
+
+int scsi_block_int(void);
+
+
+Assembler declaration:
+include "scsi.sh"
+
+call    scsi_block_int
+
+Description:
+Performs phase-mismatch interrupt postprocessing when scsi has read mode READ_KRAM_INT or read28 is used; otherwise only clears the interrupt. Call it from the interrupt handler when HuC6272 interrupt status SCSIBK.I (bit 14) is on.
+During DMA-based reading, the handler detects an SCSI bus phase transition caused by a CD-ROM problem and prevents the system from hanging.
+Returns PMM_DMA_SCSI while scsi/READ_KRAM_DMA is reading; PMM_DMA_READ28 while read28 is reading; PMM_OTHER (-1) for other causes.
+
+Related functions:
+int scsi(SCSI *scsi_cmd);
+int read28(unsigned long rbuf, int read_len);
+
+
+2.6 Connect to the CD-ROM for read28
+Name:
+open_read28  
+
+C declaration:
+#include <scsi.h>
+
+int open_read28(READ28 *rprm);
+
+Assembler declaration:
+include "scsi.sh"
+
+mov.w   #AddressOfStructREAD28,ra0
+call    open_read28
+
+Description:
+open_read28 connects to the CD-ROM according to the contents of rprm. Its READ28 structure is defined as follows:
+
+struct read28_prm {
+    int stat;                /* function status */
+    unsigned int id_bit;     /* target unit id bit */
+    long block;              /* start block */
+    int blklen;              /* block length */
+    int scsi_stat;           /* scsi status phase value */
+};
+typedef struct read28_prm READ28;
+
+<stat>
+Returns status. The following values are defined:
+READ28_END: All reading is complete.
+READ28_IDLE: Waiting for a read request.
+READ28_READ: Reading in progress.
+READ28_BUSY: SCSI controller in use (open_read28 has already been called, or scsi is reading in READ_KRAM_INT mode).
+READ28_NOT_CONNECT: Selection failed.
+READ28_BREAK: Aborted due to an error.
+READ28_ABORT: Aborted after sending an ABORT message.
+
+<id_bit>
+Specifies the target ID.
+
+<block>
+Specifies the starting block.
+
+<blklen>
+Specifies the number of blocks.
+
+<scsi_stat>
+Contains the target's status.
+
+open_read28 returns 0 on success, or -1 on failure, in which case the reason is stored in rprm->stat.
+NOTE: The READ EXTENDED command is used, so the maximum block count is 0xffff.
+Install scsi_dma_int and scsi_block_int as interrupt handlers before calling this function.
+
+Related functions:
+int read28(unsigned long rbuf, int read_len);
+int close_read28(void);
+int scsi_dma_int(void);
+int scsi_block_int(void);
+
+
+2.7 Transfer Data from CD-ROM
+Name:
+read28
+
+C declaration:
+#include <scsi.h>
+
+int read28(unsigned long rbuf,int read_len);
+
+Assembler declaration:
+include "scsi.sh"
+
+mov.w   #ReadBuf,ra0
+mov.w   #ReadLen,ra1
+call    read28
+
+Description:
+read28 reads read_len bytes from the CD-ROM into the KRAM buffer identified by rbuf. It is used to read large volumes of data in smaller pieces over a single connection. Install scsi_dma_int and scsi_block_int as interrupt handlers before calling it.
+On a successful call, returns the transfer byte count sent to the DMA controller. A return value of 0 means reading has reached the end. Returns -1 on failure.
+Data reading may not have completed when this function returns. Once buffer data is valid, rprm->stat (as supplied to open_read28) becomes READ28_IDLE or READ28_END; while reading it is READ28_READ. READ28_END means there is no more readable data, unlike READ28_IDLE.
+If a read error or other CD-ROM problem occurs, rprm->stat becomes READ28_BREAK and read28 terminates. If rprm->scsi_stat is TRGT_CC, issue REQUEST SENSE to determine the cause.
+NOTE: read_len is specified in bytes, but hardware only supports multiples of two bytes; odd lengths are rounded upward.
+Install scsi_dma_int and scsi_block_int as interrupt handlers before calling this function.
+
+Related functions:
+void init_scsi(void);
+int open_read28(READ28 *rprm);
+int close_read28(void);
+int scsi_dma_int(void);
+int scsi_block_int(void);
+
+Program example:
+#include <system.h>
+#include <scsi.h>
+
+READ28 re;
+
+main()
+{
+  init_scsi();
+
+  re.id_bit = CD_ID;  /* ID 2 (0b0000_0100) */
+  re.block = 0xaac5;  /* Transfer starting block */
+  re.blklen = 256;    /* Total transfer block count */
+  if(open_read28(&re)){ /* Connect to target */
+    /* Error handling */
+             :
+             :
+  }else{
+    for(i = 0;i < 32;i++){
+      if(break_f) break;
+      read28((i & 1)?0x10000:0,0x4000); /* Request 16 KB transfer */
+      while(re.stat == READ28_READ);
+      if(re.stat == READ28_BREAK){
+        if(re.scsi_stat == TRGT_CC){
+           /* Error handling */
+        }
+        break;
+      }
+      /* Continuous playback/display processing, etc. */
+    }
+    close_read28();
+  }
+}          
+
+
+2.8 Terminate read28
+Name:
+close_read28
+
+C declaration:
+#include <scsi.h>
+
+int close_read28(void);
+
+Assembler declaration:
+include "scsi.sh"
+
+call    close_read28
+
+Description:
+close_read28 terminates read28. If the read operation is not finished, it enters ATTENTION state and sends the target an ABORT message to force the command to terminate.
+Returns -1 if open_read28 has not been called; returns 0 on success. If it sent ABORT, it sets the READ28 structure's rprm->stat to READ28_ABORT.
+NOTE: Install scsi_dma_int and scsi_block_int as interrupt handlers before calling this function.
+
+Related functions:
+int read28(unsigned long rbuf, int read_len);
+int open_read28(READ28 *rprm);
+
+
+2.9 Clear a Memory Region to Zero
+Name:
+
+C declaration:
+#include <scsi.h>
+
+void bzero(void *buf,int len);
+
+Assembler declaration:
+include "scsi.sh"
+
+mov.w   #Buf,ra0
+mov.w   #Len,ra1
+call    bzero
+
+Description:
+bzero fills a memory region with zero bytes. buf specifies the start of the region; len specifies its length in bytes. Use it to initialize an SCSI structure or a command data block.
+.
+
+Program example:
+#include <scsi.h>
+
+SCSI sccmd;
+unsigned char cdb[12];
+
+main()
+{
+SCSI *scc;
+
+/* Issue a TEST UNIT command */
+scc = &sccmd;
+bzero(scc, sizeof(SCSI));
+bzero(cdb, sizeof(cdb));
+scc->unit = CD_ID;
+scc->cmd = cdb;
+scsi(scc);
+}
+
+=======================================
+
+COPYRIGHT AND REGISTERED TRADEMARKS
+- SCDEV.A and SCDEV.TXT ("this software") are part of the PC-FXGA software development tools. Do not use them for purposes other than PC-FX or PC-FXGA software development.
+- Hudson Soft Co., Ltd. accepts no responsibility or liability for any direct or indirect damages resulting from use of this software.
+- Hudson Soft Co., Ltd. does not directly answer questions about its operation, technical content, or other matters. Please refrain from contacting them.
+- Carefully read the "Software Terms of Use" when using this software.
+- Copyright in this software belongs to Hudson Soft Co., Ltd.
+MS-DOS is a registered trademark of Microsoft Corporation in the United States. Other company and product names are trademarks or registered trademarks of their respective owners.
+(C) 1996 HUDSON SOFT
