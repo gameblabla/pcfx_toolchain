@@ -60,3 +60,33 @@ vendor/libpcfx/examples/**/lbas.h
 # OS/editor noise.
 .DS_Store
 *~
+
+# Local-only work folders, reference dumps, and scratch material. Not part of the repo.
+/dirty_pair_pcfx/
+/RE1PCFX/
+/after_school_green/
+/examples/after-school-green/
+/pcfx_rainbow_mp2_startup_sync_package/
+/DOCUMENTATION/PCFX_SCSI_Research/
+
+# Saved AI session transcripts and local command caveat dumps at the repo root.
+/codex-session-*.md
+/session-ses_*.md
+/2026-*-local-command-caveat*.txt
+
+# Stray screenshots and images at the repo root.
+/example_image.png
+/m6600.png
+
+# Build output directories anywhere in the tree (none are tracked), local findings,
+# the vexp index cache, and ad-hoc map exports.
+build/
+/findings/
+.vexp/
+/map_test/
+
+# Local-only scratch material, zip archives, and game/video working folders.
+/issues.txt
+/pcfxengine/
+/system/
+/videoplayer/
