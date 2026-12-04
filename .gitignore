@@ -90,3 +90,8 @@ build/
 /pcfxengine/
 /system/
 /videoplayer/
+
+# Final disc images (CUE/BIN) are never committed; they are built locally and
+# distributed outside git.
+/examples/1024x480_example/disc/*.bin
+/examples/1024x480_example/disc/*.cue
