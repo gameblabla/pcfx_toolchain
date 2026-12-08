@@ -62,7 +62,12 @@ release_paths=(
 release_tar="${release_path%.gz}"
 rm -f "$release_tar"
 tar -cf "$release_tar" \
+    --exclude-vcs-ignores \
     --exclude='toolchain/v810-llvm' --exclude='toolchain/v810-gcc' \
+    --exclude='DOCUMENTATION/PCFX_SCSI_Research' --exclude='DOCUMENTATION/PCFX_SCSI_Research/*' \
+    --exclude='*local-command*' --exclude='*codex-session*' \
+    --exclude='[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]-*' \
+    --exclude='*.pcfx-session' --exclude='*/scratch' --exclude='*/scratch/*' \
     --exclude='.git' --exclude='*/.git' --exclude='*/.git/*' \
     --exclude='*/build' --exclude='*/build/*' \
     --exclude='*/__pycache__' --exclude='*/__pycache__/*' \
