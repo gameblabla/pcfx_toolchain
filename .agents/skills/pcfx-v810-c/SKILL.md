@@ -1,17 +1,18 @@
 ---
 name: pcfx-v810-c
-description: Write and optimize ordinary C for the PC-FX V810 GCC 4.9.4 toolchain. Covers C integer promotions, signed and unsigned code generation, narrow loads, arithmetic, division, shifts, loops, helper calls, code-size and memory effects, and a reproducible compiler probe. Does not cover inline V810 assembly or .S files.
+description: Write and optimize ordinary C for the PC-FX V810 LLVM (clang) toolchain. Covers C integer promotions, signed and unsigned code generation, narrow loads, arithmetic, division, shifts, loops, helper calls, code-size and memory effects, and a reproducible compiler probe. Does not cover inline V810 assembly or .S files.
 ---
 
-# Optimized C for V810 GCC
+# Optimized C for the V810 (LLVM clang)
 
-This module is for **ordinary C compiled by the bundled V810 GCC**. It does not teach
+This module is for **ordinary C compiled by the toolkit's V810 LLVM clang** (`clang --target=v810-unknown-pcfx`, from `scripts/pcfx-toolchain.mk`). It does not teach
 inline V810 assembly or `.S` programming. For handwritten assembly, use
 `pcfx-v810-performance` and the V810 CPU manual.
 
-The target is the workspace's GCC **4.9.4** with the V810 backend. Modern GCC advice,
-host-CPU intuition, and advice for the Virtual Boy or V830 are not substitutes for
-checking this compiler's output. Treat every code-shape statement below as a starting
+The target is the V810 LLVM backend (it keeps the old v810-gcc calling convention and
+`_` symbol prefix, so objects link with libgamefx). The old v810-gcc 4.9.4 is no longer
+the toolchain; do not apply GCC-era codegen facts. Host-CPU intuition and advice for
+the Virtual Boy or V830 are not substitutes for checking this compiler's output. Treat every code-shape statement below as a starting
 point for the pinned compiler and flags, not a promise for every expression or build.
 
 ## 1. Before changing code
@@ -25,24 +26,24 @@ catalogue are in `pcfx-v810-performance`.
 The standard SDK C flags are:
 
 ```text
--O2 -Wall -std=gnu99 -mv810 -msda=256 -mno-prolog-function
+--target=v810-unknown-pcfx -O2 -Wall -std=gnu99 -mllvm -v810-sda-threshold=256
+-mllvm -disable-loop-idiom-memset -mllvm -disable-loop-idiom-memcpy
 ```
 
-They come from `vendor/libpcfx/examples/example.mk`. Inspect the flags in the actual
-build rather than assuming they match. For a first code-generation look:
+They come from `scripts/pcfx-toolchain.mk` (`PCFX_CFLAGS`) and `scripts/pcfx-rules.mk`.
+Inspect the flags in the actual build rather than assuming they match. For a first
+code-generation look:
 
 ```sh
-mkdir -p build
-toolchain/v810-gcc/bin/v810-gcc \
-    -O2 -Wall -std=gnu99 -mv810 -msda=256 -mno-prolog-function \
-    -S source.c -o build/source.v810.s
+L=toolchain/v810-llvm/bin
+$L/clang --target=v810-unknown-pcfx -O2 -mllvm -v810-sda-threshold=256 -S source.c -o build/source.v810.s
 ```
 
 Inspect a linked binary as well when helpers, call overhead, or final placement matter:
 
 ```sh
-toolchain/v810-gcc/bin/v810-objdump -dr build/game.elf
-toolchain/v810-gcc/bin/v810-nm build/game.elf
+$L/llvm-objdump -dr build/game.elf
+$L/llvm-nm build/game.elf
 ```
 
 `-S` shows what the compiler emitted for that translation unit. It does not show link-time
@@ -54,15 +55,15 @@ placement, the final library implementations, or cycles under PC-FX memory traff
 V810 signedness costs are operation-specific. These are three different questions:
 
 1. What behavior does C require, including integer promotions and overflow rules?
-2. What instruction sequence does this GCC version emit for this expression?
+2. What instruction sequence does this compiler emit for this expression?
 3. What does the complete program's profile say is expensive?
 
 Do not answer question 3 from question 2 alone.
 
 ### RAM loads: the real narrow-type advantage
 
-V810 `LD.B` and `LD.H` sign-extend their byte or halfword into a 32-bit register. GCC can
-therefore use one load for a signed `int8_t`/`int16_t` read. For an unsigned RAM read, GCC
+V810 `LD.B` and `LD.H` sign-extend their byte or halfword into a 32-bit register. The compiler can
+therefore use one load for a signed `int8_t`/`int16_t` read. For an unsigned RAM read, the compiler
 commonly adds `ANDI 255` or `ANDI 65535` to clear the sign-extended upper bits. The
 reproducible probe in `tests/codegen_probe.c` shows this with this toolchain.
 
@@ -98,7 +99,7 @@ saves memory; widen at a deliberate boundary if the profile justifies it.
 - Ordinary 32-bit add, subtract, and bitwise operations use word operations for either
   signedness. Signed overflow is undefined in C; use unsigned arithmetic when wraparound
   is part of the algorithm.
-- Comparisons must preserve signed or unsigned ordering. GCC emits different condition
+- Comparisons must preserve signed or unsigned ordering. The compiler emits different condition
   tests for signed and unsigned comparisons. For example, `(unsigned)y >= height` can be
   a compact bounds test that also rejects negative `y`, but use it only when that is the
   intended C behavior and `height` has the matching unsigned type.
@@ -113,10 +114,10 @@ saves memory; widen at a deliberate boundary if the profile justifies it.
   reduced. Check the actual expression and the linked symbols before asserting either.
 - The V810 has signed and unsigned multiply instructions. For a function returning only
   the low 32 bits of a 32×32 product, the signed and unsigned C forms can compile to the
-  same `MUL`, since those low bits are identical modulo 2^32. In the included GCC 4.9.4
-  probe, both a 32×32-to-64 C product and a 64×64 product call libgcc's `__muldi3`
-  helper (spelled `___muldi3` in this target's assembly); do not assume GCC will use the
-  CPU's high multiply result for a C widening multiply.
+  same `MUL`, since those low bits are identical modulo 2^32. Current clang compiles a
+  32×32-to-64 product `(int64_t)a * b` to **one `mul`/`mulu` plus `mov r30`** (the high
+  word), and `>> 32` of it to just the high word — no `__muldi3` (the probe checks this;
+  the old GCC called the helper, which is why older code has inline-asm `mul_hi`).
 
 These rules do **not** make division cheap. Its documented latency is much higher than a
 basic ALU operation. Avoid repeated division in hot loops when the profile shows it is a
@@ -129,11 +130,11 @@ cost, but do not replace it with a hand-derived approximation without a correctn
 | `uint8_t`/`uint16_t` array in a hot loop | Expect a zero-extension cost on RAM loads in many code shapes. Verify; consider widening or restructuring only after profiling. |
 | Narrow loop accumulator | Accumulate in a 32-bit type when its range permits. This avoids repeatedly applying narrow-result semantics; confirm the emitted loop. |
 | Signed versus unsigned counters | Pick the type whose range and comparisons match the logic. Signed and unsigned comparisons differ; do not change a type just to chase a condition mnemonic. |
-| `x / constant` or `x % constant` | Inspect `-O2` output. Constant folding/strength reduction depends on divisor, signedness, and GCC version. |
+| `x / constant` or `x % constant` | clang turns a compile-time constant divisor into a multiply-high + shifts (no `div`). A divisor that is only constant *per frame* (focal length, scale) still costs a 36–38 clk `div` each time: precompute a magic multiplier ([pcfx-fast-pixels] §4). |
 | Variable `/` and `%` | V810 has `DIV`/`DIVU`; it is wrong to claim the CPU has no hardware divide. Check emitted code and zero-divisor/range assumptions. |
 | 64-bit math or `float`/`double` | Often expands to runtime helpers or software floating point. Read `pcfx-fixed-point` and `pcfx-freestanding-runtime`; inspect the final ELF for helpers. |
-| `memcpy`, `memset`, or a small helper in a pixel loop | GCC may inline, emit a loop, or call a helper depending on size and context. Inspect `-S` and the linked ELF; don't assume. |
-| Pointer loop versus index loop | Let GCC optimize clear C first. Compare the emitted code and benchmark; source spelling alone proves nothing. |
+| `memcpy`, `memset`, or a store/copy loop | clang's loop-idiom pass turns plain clear/copy loops into `memset`/`memcpy` **calls** (libgamefx's memset is bytewise). The toolkit rules disable it (`-mllvm -disable-loop-idiom-memset/-memcpy`); check `objdump | grep 'jal.*_mem'` if you build otherwise. |
+| Pointer loop versus index loop | Let the compiler optimize clear C first. Compare the emitted code and benchmark; source spelling alone proves nothing. |
 | `volatile` data | Reserve it for observable device/concurrency behavior. It can force repeated loads/stores and block useful optimization. Use SDK I/O APIs for hardware. |
 | `restrict`, `inline`, unrolling, or branchless tricks | Use only when the contract is true, inspect the code-size/cache effect, and measure. These are not universal speed switches. |
 
@@ -143,12 +144,12 @@ representation. C undefined behavior is not a stable optimization technique.
 
 ## 4. Helpers and the 64-bit boundary
 
-The V810 is a 32-bit CPU, but GCC can still use its 32-bit instructions for many
-ordinary C operations. The danger is hidden work at widths or formats the core does not
-handle directly. In the included probe, both `uint64_t(uint32_t * uint32_t)` and
-`int64_t(int64_t * int64_t)` call libgcc's `__muldi3` helper, shown as `___muldi3` in
-the assembly. Check each source expression in the exact compiler build instead of
-inferring code generation from the operand widths alone.
+The V810 is a 32-bit CPU. The danger is hidden work at widths or formats the core does
+not handle directly: 64-bit division, `double` (soft-float `__muldf3` etc.), and
+library calls the compiler synthesises. Widening 32×32→64 multiplies are native with
+current clang (see the probe). `float` compiles to the V810's FPU instructions
+(`mulf.s`, `addf.s`, `trnc.sw`) — legal but slow: never in hot code
+([pcfx-fixed-point] §1). Check each source expression in the exact compiler build.
 
 For a freestanding or size-constrained program, inspect the map and symbols as well as
 the C assembly. `pcfx-freestanding-runtime` gives the audit procedure. Do not remove
@@ -177,15 +178,13 @@ model, and a compiler whose decisions must be inspected.
 Run the C corpus shipped with this module:
 
 ```sh
-PCFX_V810_GCC="$PWD/toolchain/v810-gcc" \
-    PCFX_Skills/pcfx-v810-c/tests/run_codegen_probe.sh
+PCFX_Skills/pcfx-v810-c/tests/run_codegen_probe.sh     # clang (default); PCFX_PROBE_COMPILER=gcc for the legacy compiler
 ```
 
 The script compiles `tests/codegen_probe.c` with the standard SDK C flags and checks
 stable instruction-level expectations. The exact register allocation is not part of the
-contract. Review `build/pcfx-v810-c-probe.s` for the generated output and compare it with
-the checked-in `tests/reference-output-gcc-4.9.4.s` snapshot. The tested GCC version,
-source cases, and observed patterns are recorded in `tests/README.md`.
+contract. Review `build/pcfx-v810-c-probe.s` for the generated output. (The checked-in
+`tests/reference-output-gcc-4.9.4.s` is the old GCC's output, kept only for history.)
 
 ## Related
 

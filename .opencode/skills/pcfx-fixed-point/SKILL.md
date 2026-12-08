@@ -1,30 +1,50 @@
 ---
 name: pcfx-fixed-point
-description: Fixed-point arithmetic on the V810 - why there is no FPU, the 16.16 and 8.8 conventions used here, safe multiply/divide/normalize idioms, reciprocal and LUT tables, overflow rules, and converting float algorithms to integer without drift. Use whenever a float or double appears in PC-FX code, for any math in a renderer or physics step, or when values overflow, drift, or jitter.
+description: Fixed-point arithmetic on the V810 - why the (slow) FPU stays out of hot code, the 16.16 and 8.8 conventions used here, safe multiply/divide/normalize idioms, reciprocal and LUT tables, overflow rules, and converting float algorithms to integer without drift. Use whenever a float or double appears in PC-FX code, for any math in a renderer or physics step, or when values overflow, drift, or jitter.
 ---
 
 # Fixed point on the V810
 
-## 1. There is no FPU — a `float` is a disaster, not a slowdown
+## 1. The FPU exists, but it is too slow for a game — integers in every hot path
 
-The V810 in the PC-FX has **no floating-point unit**. Every `float` or `double`
-becomes a call into libgcc's soft-float routines: tens to hundreds of cycles, a
-function call that trashes registers, and a large code footprint that **evicts your
-hot loop from the 1 KB icache** ([pcfx-v810-profiling] §4). The cache damage is
-usually worse than the arithmetic cost.
+The V810 **does have a single-precision FPU** built into the CPU: `addf.s`, `subf.s`,
+`mulf.s`, `divf.s`, `cmpf.s`, `cvt.ws`, `cvt.sw`, `trnc.sw`. Current clang emits them for
+`float` (check: `float f(float a, float b) { return a * b; }` → `mulf.s`). But they are
+**slow** — `mulf.s` is documented at 8–30 clocks depending on the operands (FE_game's
+hwtest page 13 measures it on a console; pcfxemu charges a flat ~7, so the emulator
+flatters float code) against 13 for an integer `mul`, the conversions cost extra, and
+`divf.s` is slower still. `double` has no hardware at all: every `double` operation is a
+soft-float library call (`__muldf3`, ...) that also bloats the 1 KB icache.
 
-**Rule: no `float`, no `double`, anywhere in a PC-FX build.** Not in the renderer, not
-in "cold" setup code, not in a debug path. Enforce it — the failure is silent
-otherwise, because it compiles fine:
+The FPU has **no register file of its own**: its instructions read and write the 32
+general registers. Nothing is reserved or saved for it, so every register stays free
+for integer code (FE_game's hand-written asm uses those registers as plain integer
+registers and never executes an FPU instruction).
+
+**Rules:**
+* **Never in a hot loop or per-frame path** (renderer, physics step, audio mixing,
+  interrupt handlers): use fixed point (this module).
+* **Allowed in cold code** where speed does not matter and floats make the code
+  clearer: a one-off table build at boot, a tool-like setup step, debug output.
+  Keep such functions out of the hot code's icache layout (they are cold anyway).
+* **Allowed for unusual targets** the user explicitly asks for, where IEEE float is part
+  of the contract — e.g. porting an operating system (Linux) or a program that needs
+  float semantics. Even then, never `double` in anything timed.
+* **Never `double`** in a game build (soft-float). Use `float` literals (`1.0f`) in cold
+  float code so nothing is promoted to `double`.
+
+Enforce it — the failure is silent otherwise, because it compiles fine:
 
 ```make
 CFLAGS += -Wdouble-promotion -Werror=double-promotion
 ```
 
 ```bash
-# catch soft-float creeping back in — should print nothing
-v810-none-elf-nm game.elf | grep -iE "__(add|sub|mul|div|fix|float)[sd]f" && \
+# catch double/soft-float creeping back in — should print nothing
+llvm-nm game.elf | grep -iE "__(add|sub|mul|div|fix|float)[sd]f" && \
   echo "SOFT FLOAT LINKED IN -- find it and remove it"
+# FPU instructions in hot functions (cold ones may keep them): list where they are
+llvm-objdump -d game.elf | awk '/^[0-9a-f]+ <.*>:/{f=$2} /(addf|subf|mulf|divf|cmpf|cvt|trnc)\./{print f}' | sort | uniq -c
 ```
 
 Watch for the sneaky sources: `1.0/x` in a macro, `M_PI`, `sinf`, integer division
@@ -60,7 +80,7 @@ typedef int16_t fx8_8;     /* Q8.8   */
 ```
 
 `FX_C(3.14159)` is fine and costs nothing: it is constant-folded. `FX_C(some_var)`
-links soft-float. That distinction matters.
+runs float/double arithmetic at runtime (FPU or soft-float). That distinction matters.
 
 ## 3. Multiply and divide
 

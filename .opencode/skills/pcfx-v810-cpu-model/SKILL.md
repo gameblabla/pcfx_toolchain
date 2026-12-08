@@ -1,6 +1,6 @@
 ---
 name: pcfx-v810-cpu-model
-description: The exact V810 machine model as pcfxemu implements it - instruction encoding, per-opcode cycle costs, the 1 KB direct-mapped icache (128x8-byte lines, 2 sub-blocks), the 2 KiB DRAM page penalty, the +2 flag-use stall, and the load/store/OUT pairing rules. With file:line references so you can verify any claim yourself and hand-compute a loop's cost before profiling. Use when you need to know WHY an instruction costs what it does, when deciding between two code shapes, when reading disassembly, or when a profiler number does not match your intuition.
+description: The exact V810 CPU model as pcfxemu implements it - instruction encoding, per-opcode costs, the 1 KB direct-mapped icache, 2 KiB DRAM page penalty, flag-use stalls, load/store/OUT pairing, KING KRAM write modeling, and the limits where retail measurements disagree. Use to explain profiler costs, compare code shapes, read disassembly, or investigate a hardware/profiler mismatch.
 ---
 
 # The V810 machine model (as pcfxemu implements it)
@@ -126,7 +126,7 @@ pairing/penalty rules in §6 add to it.
 | MUL, MULU | **13** | result: r30 = high word, reg = low word; resets the pairing chain |
 | DIVU | **36** | r30 = remainder |
 | DIV | **38** | r30 = remainder; ÷0 and MIN/-1 handled specially |
-| FPP (FPU ops) | **1** + subop | do not use — soft-float is cheaper than any FPU path on this part |
+| FPP (FPU ops) | **1** + subop (emulator) | console: `mulf.s` documented 8–30 clk by operand; keep out of hot code ([pcfx-fixed-point] §1) |
 
 The conditional-branch `COND_BRANCH` macro (`v810_oploop.inc:442`) is the exact
 shape: `V810_FLAG_STALL()` is called **before** the taken/not-taken clock add.
@@ -182,7 +182,7 @@ while (count--) {
 }
 ```
 
-The v810-gcc 4.9.4 code shape is roughly (16-bit opcodes, no icache/DRAM
+The compiled code shape (measured with the old v810-gcc; clang's is similar) is roughly (16-bit opcodes, no icache/DRAM
 misses, no flag stall yet):
 
 ```asm
@@ -210,21 +210,32 @@ back-to-back OUTs — matching §5/§6, not matching the "load-use stall" folklo
 
 ## 9. What the model is and is not
 
-The emulator's cycle model is **scanline/dot accurate for what it models**, but
-it does not model:
+The profiler reports the emulator's CPU and device-cycle models. It is not a complete
+retail-hardware bus-arbitration model, and a profiler estimate is not a substitute for
+measuring a hardware-bound renderer.
 
-- **KING/VDC/CD bus contention** against the CPU. Moving work to a period when
-  KING's DMA is active can profile identically and run worse on hardware.
-- **Sub-cycle races** between CPU writes and video engine state.
+- **KING KRAM writes:** `vendor/pcfxemu/mednafen/pcfx/king.c` models a write latch that
+  releases the CPU until the halfword drains, plus an estimated display-microprogram
+  contention cost. A separate 2026-10-14 retail-hardware probe measured cached dense
+  writes at 530–533 ns/word, about 11.4 V810 clocks, with display work idle. This
+  disagrees with the emulator's nominal roughly 16-clock back-to-back latch interval.
+  The direct probe is better isolated for its tested workload, but does not settle
+  display-contended writes, exact READY timing, or every loop shape. Keep both facts
+  visible; do not silently pick the emulator value as hardware truth. Protocol and
+  source: `findings/king_write_test_20261014/README.md`,
+  `findings/king_write_test_20261014/probes/king_write.c`, and
+  `findings/hardware_results.txt`.
+- **Other bus contention:** KING display fetches, VDC, and CD/SCSI interactions are not
+  fully cycle-accurate against retail hardware. Moving work into an active transfer can
+  change hardware timing even when the profiler does not predict the same change.
+- **Sub-cycle races** between CPU writes and video-engine state remain outside this
+  model.
 - Anything about **hardware 3D** — there is none in a retail PC-FX.
 
-And it *does* model things other emulators omit, verified against real hardware:
-the flag-use stall (+2, measured dshadoff/FPGA 2025 — see the comment at
-`v810_cpu.c:260`), the DRAM 2 KiB page (+3, from the RAM timing), and the
-consecutive-OUT/load clustering rules. These are exactly the numbers the
-profiler reports, so a prediction from this skill should match a profiler run
-within noise; if it does not, **the skill or your reading is wrong — check the
-source files listed in §1 before changing your code.**
+The CPU model does include the flag-use stall (+2, measured on dshadoff/FPGA 2025 — see
+`v810_cpu.c:260`), the DRAM 2 KiB page (+3), and instruction-level consecutive-OUT/load
+pairing. Use those rules to explain profiler output. Compare hardware timing separately;
+when the two disagree, report the tested setup and keep the discrepancy explicit.
 
 ## 10. Verifying a claim you are unsure about
 

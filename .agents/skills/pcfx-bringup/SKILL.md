@@ -22,10 +22,7 @@ inspect, not authority over the manuals or hardware tests.
 ```bash
 cp -r "$PCFX_SKILLS/pcfx-bringup/template" mygame
 cd mygame
-export V810_GCC="${V810_GCC:-${V810GCC:-$PCFX_TOOLKIT_ROOT/toolchain/v810-gcc}}"
-export V810GCC="${V810GCC:-$V810_GCC}"  # compatibility alias
-export PATH=$V810_GCC/bin:$PATH
-make LIBPCFX="$LIBPCFX" cd          # -> game.cue + game.bin
+make PCFX_TOOLKIT_ROOT="$PCFX_TOOLKIT_ROOT" cd   # -> game.cue + game.bin
 make run                             # build + screenshot in the emulator
 ```
 
@@ -36,21 +33,21 @@ raster. It is the shortest correct path to pixels on this machine.
 ## 2. What the build actually does
 
 ```
-main.c  --v810-gcc-->  main.o
-        --v810-ld  -->  game.elf     (linker script + crt0 + libs)
-        --objcopy  -->  game.bin     (raw image)
+main.c  --clang ---->  main.o       (--target=v810-unknown-pcfx)
+        --ld.lld  -->  game.elf     (linker script + crt0 + libs)
+        --llvm-objcopy-> game.program.bin  (raw image)
         --bincat   -->  out.bin + lbas.h
         --pcfx-cdlink--> game.cue + game.bin   (bootable disc)
 ```
 
 | Piece | Value | Why |
 |---|---|---|
-| Compiler | `v810-gcc` (**GCC 4.9.4**) | old; no C11, no `-flto` worth using |
-| CFLAGS | `-O2 -Wall -std=gnu99 -mv810 -msda=256 -mno-prolog-function` | `-msda=256` = gp-relative small globals; `-mno-prolog-function` avoids `__save_rXX` call trampolines |
+| Compiler | V810 LLVM `clang --target=v810-unknown-pcfx` | from `scripts/pcfx-toolchain.mk` (`toolchain/v810-llvm`); v810-gcc ABI and `_` symbol prefix |
+| CFLAGS | `$(PCFX_CFLAGS) -O2 -Wall -std=gnu99` | `PCFX_CFLAGS` adds libpcfx/newlib includes and `-mllvm -v810-sda-threshold=256` (gp-relative small globals, = GCC `-msda=256`) |
 | Linker script | `vendor/libpcfx/ldscripts/v810.x` | defines RAM layout, `__gp`, stack |
-| Startup | `$(V810_GCC)/v810/lib/crt0.o` | **must be first object**; sets up gp/sp and calls `main` |
-| Libraries | `-lpcfx -lc -lsim -lgcc` | in this order |
-| Disc tools | `bincat`, `pcfx-cdlink` | bundled in `toolchain/bin/` (also available in `$(V810_GCC)/bin`) |
+| Startup | `$(LIBGAMEFX_BUILD)/crt0.o` (`PCFX_CRT0`) | **must be first object**; sets up gp/sp and calls `main` |
+| Libraries | `-lgamefx -lc -lsim -lgcc` | in this order; libc/libgcc come from `toolchain/v810-sysroot` |
+| Disc tools | `bincat`, `pcfx-cdlink` | bundled in `toolchain/bin/` |
 
 `bincat` concatenates your `.bin` (plus any extra asset files) into `out.bin` and writes
 `lbas.h`, a header giving each file's **disc LBA** — that is how runtime code finds assets

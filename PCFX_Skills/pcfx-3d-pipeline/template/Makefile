@@ -1,51 +1,42 @@
-# cube3d - rotating flat-shaded cube, software 3D on PC-FX.
+# cube3d - rotating flat-shaded cube, software 3D on PC-FX, drawn the FE_game
+# way: 16bpp KING BG0, RAM work frame, row-extent uploads, 480i field-aware
+# matched pairs or 240p progressive (button I; PCFX_Skills/pcfx-3d-pipeline).
 #
 #   export PCFX_TOOLKIT_ROOT=..       # toolkit root, relative to this project
-#   export V810_GCC=$PCFX_TOOLKIT_ROOT/toolchain/v810-gcc
-#   export PATH=$V810_GCC/bin:$PATH
-#   make            -> cube3d.bin
+#   make            -> cube3d.program.bin
 #   make cd         -> bootable disc (cube3d.cue)
-#   make run        -> build the disc and screenshot it (1800 frames)
+#   make run        -> build the disc and screenshot it (2400 frames: an even
+#                      count, see the skill on 480i screenshots)
+#   make bench      -> pictures per field from the program's own counters
 #   make prof       -> build with profiling and dump the V810 profile
-#   make hosttest   -> build and run the host geometry oracle
+#   make hosttest   -> the host oracle: faces vs geometry, raster vs point-in-quad
+#   make EXTRA=-DCUBE_PROGRESSIVE cd   start in 240p
 #   make clean
 #
 # PCFX_TOOLKIT_ROOT points at this bundle. The automatic candidates cover a project
 # copied under the toolkit root and the original template location; override it for
-# a project copied elsewhere.
+# a project copied elsewhere. The compiler is the V810 LLVM (clang + ld.lld,
+# target v810-unknown-pcfx) from $(PCFX_TOOLKIT_ROOT)/scripts/pcfx-toolchain.mk.
 
-PCFX_TOOLKIT_ROOT ?= $(or $(foreach d,. .. ../.. ../../..,$(if $(wildcard $(d)/vendor/libpcfx/ldscripts/v810.x),$(d))),.)
-V810_GCC      ?= $(if $(V810GCC),$(V810GCC),$(PCFX_TOOLKIT_ROOT)/toolchain/v810-gcc)
-V810GCC       ?= $(V810_GCC)
-LIBPCFX       ?= $(PCFX_TOOLKIT_ROOT)/vendor/libpcfx
+PCFX_TOOLKIT_ROOT ?= $(or $(foreach d,. .. ../.. ../../..,$(if $(wildcard $(d)/vendor/libgamefx/ldscripts/v810.x),$(d))),.)
+include $(PCFX_TOOLKIT_ROOT)/scripts/pcfx-toolchain.mk
 PCFXEMU       ?= $(PCFX_TOOLKIT_ROOT)/toolchain/bin/pcfx-headless
 PCFXEMU_PROF  ?= $(PCFX_TOOLKIT_ROOT)/toolchain/bin/pcfx-headless-prof
 BINCAT        ?= $(PCFX_TOOLKIT_ROOT)/toolchain/bin/bincat
 CDLINK        ?= $(PCFX_TOOLKIT_ROOT)/toolchain/bin/pcfx-cdlink
 BIOSDIR       ?= $(PCFX_BIOS_DIR)
+FRAMES        ?= 2400
 
-PREFIX         = v810
-CC             = $(PREFIX)-gcc
-AS             = $(PREFIX)-as
-LD             = $(PREFIX)-ld
-OBJCOPY        = $(PREFIX)-objcopy
 NAME           = cube3d
 OBJECTS        = src/cube3d.o
 
-CFLAGS         = -I$(V810_GCC)/include/ -I$(V810_GCC)/$(PREFIX)/include/ \
-                 -O2 -Wall -std=gnu99 -mv810 -msda=256 -mno-prolog-function \
-                 $(EXTRA)
+CFLAGS         = $(PCFX_CFLAGS) -O2 -Wall -std=gnu99 $(EXTRA)
+LDFLAGS        = $(PCFX_LDFLAGS)
+LIBS           = $(PCFX_LIBS)
 
-LDFLAGS        = -T$(LIBPCFX)/ldscripts/v810.x \
-                 -L$(V810_GCC)/lib/ -L$(V810_GCC)/$(PREFIX)/lib/ \
-                 -L$(V810_GCC)/lib/gcc/$(PREFIX)/4.9.4/ \
-                 $(V810_GCC)/$(PREFIX)/lib/crt0.o
+.PHONY: all cd run bench prof hosttest clean
 
-LIBS           = -lpcfx -lc -lsim -lgcc
-
-.PHONY: all cd run prof hosttest clean
-
-all: $(NAME).bin
+all: $(NAME).program.bin
 
 src/sin_table.h: tools/gen_sin.py
 	python3 tools/gen_sin.py > $@
@@ -58,26 +49,34 @@ src/sin_table.h: tools/gen_sin.py
 $(NAME).elf: $(OBJECTS)
 	$(LD) $(LDFLAGS) $(OBJECTS) $(LIBS) -o $@ -Map $(NAME).map
 
-$(NAME).bin: $(NAME).elf
+$(NAME).program.bin: $(NAME).elf
 	$(OBJCOPY) -O binary $< $@
 
-cd: $(NAME).bin
-	$(BINCAT) out.bin lbas.h $(NAME).bin
+cd: $(NAME).program.bin
+	$(BINCAT) out.bin lbas.h $(NAME).program.bin
 	$(CDLINK) cdlink.txt $(NAME)
 
 run: cd
-	$(PCFXEMU) --bios-dir $(BIOSDIR) --pcfx --frames 1800 \
+	$(PCFXEMU) --bios-dir $(BIOSDIR) --pcfx --frames $(FRAMES) \
 	    --screenshot shot.png $(NAME).cue
 
+bench: cd
+	F=$$($(NM) $(NAME).elf | awk '/ _g_fields$$/{print $$1}'); \
+	R=$$($(NM) $(NAME).elf | awk '/ _g_rendered_frames$$/{print $$1}'); \
+	$(PCFXEMU) --bios-dir $(BIOSDIR) --pcfx --frames $(FRAMES) \
+	    --ram-csv bench.csv --ram-word 0x$$F --ram-word 0x$$R $(NAME).cue >/dev/null && \
+	python3 tools/bench.py bench.csv
+
 prof: cd
-	$(PCFXEMU_PROF) --bios-dir $(BIOSDIR) --pcfx --frames 1800 \
+	$(PCFXEMU_PROF) --bios-dir $(BIOSDIR) --pcfx --frames $(FRAMES) \
 	    $(NAME).cue 2>&1 | sed -n '/V810 PROFILE/,/^####################/p'
 
+# No PC-FX headers: cube3d.c's HOST_TEST half is plain C99.
 hosttest: src/sin_table.h
-	gcc -O2 -w -I$(V810_GCC)/$(PREFIX)/include/ -I$(LIBPCFX)/include \
-	    -o hosttest hosttest.c
+	cc -O2 -Wall -o hosttest hosttest.c
 	./hosttest
 
 clean:
-	rm -f $(OBJECTS) $(NAME).elf $(NAME).bin $(NAME).map \
-	      out.bin lbas.h $(NAME).cue shot.png src/sin_table.h hosttest
+	rm -f $(OBJECTS) $(NAME).elf $(NAME).program.bin $(NAME).bin $(NAME).map \
+	      out.bin lbas.h $(NAME).cue shot.png bench.csv src/sin_table.h \
+	      hosttest cube_pair.ppm

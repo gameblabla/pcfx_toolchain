@@ -166,9 +166,11 @@ printf sprintf snprintf puts abort exit
 ```
 
 
-GCC can create a dependency even when none of those names appears in source. With the
-supplied GCC 4.9.4, selecting rows from a block-scope compound-literal table such as
-`(const uint8_t[7]){...}` generated a call to `memcpy`. Put such immutable tables in
+The compiler can create a dependency even when none of those names appears in source:
+clang's loop-idiom pass turns clear/copy loops into `memset`/`memcpy` calls (the toolkit
+rules pass `-mllvm -disable-loop-idiom-memset -mllvm -disable-loop-idiom-memcpy`), and the
+old GCC turned a block-scope compound-literal table such as `(const uint8_t[7]){...}`
+into a `memcpy` call. Put such immutable tables in
 file-scope `static const` storage and inspect the fresh ELF/map after every clean build.
 
 ## 6. No timer or IRQ handler
@@ -180,7 +182,7 @@ static inline void pcfx_disable_interrupts(void)
 {
 #if defined(__v810__)
     uint32_t psw;
-    /* GNU V810 as in the supplied GCC 4.9.4 toolchain has no `di` mnemonic. */
+    /* portable across assemblers: the old GNU V810 as had no `di` mnemonic */
     __asm__ volatile (
         "stsr 5,%0\n\t"
         "ori 0x1000,%0,%0\n\t"   /* PSW.ID */

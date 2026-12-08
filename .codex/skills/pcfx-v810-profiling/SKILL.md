@@ -345,3 +345,13 @@ field-count histogram is what the player sees, and it is quantized to 60/N (see
 [pcfx-optimize-loop] for the automated search built on these numbers ·
 [pcfx-emulator-testing] for running and screenshotting · [pcfx-software-3d] for
 where 3D time goes.
+
+
+## Trap: library code hides inside a neighbour's bucket
+
+The per-function symbolizer only knows RAM functions with sizes. libgamefx's assembly
+routines (`memset`, `memcpy`, `king_kram_fill_n`) have **size-0 symbols**, so their
+cycles are charged to whatever symbol precedes them. A profile topped by a function your
+program never calls (e.g. `_king_kram_fill_n`) usually means `memset`/`memcpy` are hot.
+Confirm with `objdump -d prog.elf | grep -c 'jal.*_memset'` and the raw per-bucket CSV,
+then remove the calls ([pcfx-fast-pixels] §0, §5).

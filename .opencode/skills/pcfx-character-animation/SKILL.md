@@ -198,7 +198,7 @@ while the broken current-root inverse produced about 1.41 units of leaked second
 ## 5. What is compressed
 
 **Do not evaluate the bone palette on the V810.** Skinning hundreds of joints per frame is
-not affordable at any useful frame rate on a 21 MHz CPU with no FPU. The offline tool
+not affordable at any useful frame rate on a 21 MHz CPU whose FPU is far too slow for it. The offline tool
 evaluates the shared skin for each source animation frame and stores the resulting
 **object-space int16 XYZ vertices**.
 

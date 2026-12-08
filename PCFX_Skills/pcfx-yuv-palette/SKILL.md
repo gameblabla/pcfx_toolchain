@@ -79,7 +79,7 @@ Use these options in order:
    frame. Cache results, bound the work, and profile it on the V810.
 
 The load-time option is a one-time setup cost, not a frame-loop operation. This matters
-because the V810 has no FPU and local projects measured substantial costs from runtime
+because the V810's FPU is too slow for it and local projects measured substantial costs from runtime
 RGB-to-YUV searches; see [pcfx-v810-profiling] before keeping conversion in a hot path.
 
 Two rules that came out of doom-pcfx's colour work:

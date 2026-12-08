@@ -9,7 +9,7 @@ description: Software 3D on PC-FX - realistic frame budgets from measurements re
 
 The HuC6273 "Aurora" 3D chip exists **only on the PC-FXGA development board**, not in a
 retail PC-FX. Do not design around it. **Every triangle is software on the V810**, which
-has no FPU, a 13-cycle multiply, a 36–38 cycle divide, no dcache and a 1 KB icache.
+has only a slow FPU (keep it out of hot code), a 13-cycle multiply, a 36–38 cycle divide, no dcache and a 1 KB icache.
 
 ## 2. Budget before you design
 
@@ -22,17 +22,35 @@ Measured workloads recorded in this bundle:
 | Textured 3D scene | ground and vehicle model | ~10 |
 | Animated character | 6,246 vertices, textured, 8bpp | **2.800** |
 | 6-DOF engine | full movement and collision | ~2 |
+| Flat-shaded cube (`pcfx-3d-pipeline` template) | 16bpp, RAM frame + row-extent upload | **60** at 240p; **30 pairs/s** at 480i (the matched-pair ceiling) |
+| FE_game character, 995 triangles (654 flat), 16bpp textured + Gouraud | 256x480i matched pairs, near to far + mask, asm fillers | ~9 pairs/s (6.6 fields a pair) |
+| FE_game battle: two textured fighters, perspective floor, RAINBOW sky | 256x480i matched pairs | 5.9 pictures/s (487 fields / 48) |
+| FE_game tactics map: tile walls and tops, billboards, rotated floor | 256x240, 256-colour BG1 | 5.2 pictures/s (552 fields / 48) |
+
+These are workload-specific measurements, not a retail-hardware frame-rate guarantee;
+the FE_game and cube rows are pcfxemu benchmark builds (console-fitted model) and have not
+been timed on a console.
+A reported `3dtankdemo` comparison was 18–19 fps on hardware versus about 60 in
+Mednafen; its setup is not recorded well enough to generalize, and the cause of the gap
+was not isolated. A separate hardware probe measured dense KRAM writes at 530–533 ns
+per 16-bit word, so output bandwidth is a hardware budget to measure; see
+[pcfx-v810-performance] §2.1 for scope and the unresolved difference from pcfxemu's
+write-latch setting.
 
 **Read that table before promising a frame rate.** A "simple spinning textured model"
-is a 3 fps workload here. If you need 20+ fps with real 3D, you need a
-raycaster/2.5D approach or a drastically reduced pixel count.
+is a roughly 3 fps recorded workload here. Hardware may be slower when KING output is a
+bottleneck. If you need 20+ fps with real 3D, you need a raycaster/2.5D approach or a
+drastically reduced pixel count.
 
 At 21.477 MHz you have **~358,000 cycles per 60 Hz field**, ~1.07 M for a 20 fps frame.
 A perspective-correct textured pixel costs roughly 10–25 cycles once loads and DRAM page
 changes are counted, so **20k textured pixels is already a ~15 fps frame** with nothing
 left for transform, culling or game logic. A full 256×240 screen is 61,440 pixels.
 
-**Corollary: pixel count is the budget.** Everything else is second order.
+**Corollary: pixel count and output-word count are the budget.** A dense clear of one
+30,720-word 256×240 8bpp page costs about 16.3–16.4 ms at the measured idle-hardware
+write rate, before setup and loop overhead. Rendering every pixel is not the only cost;
+budget the KRAM words that reach the output port.
 
 ## 3. Draw fewer pixels — the levers that actually work
 
@@ -63,11 +81,18 @@ per-vertex data and KING affine coefficients.
 
 ```c
 /* Widening 32x32->64 multiply: hardware `mul` puts the high word in r30.
- * GCC 4.9.4 will NOT generate this from (int64)a*b -- it calls __muldi3. */
+ * current clang emits this for (int64_t)a*b >> 32 (the old GCC called __muldi3);
+ * the V810 LLVM fork does emit one native mul. The `mov r30`, the "=&r"
+ * and the r30 clobber are all load-bearing (pcfx-3d-pipeline §1b): without
+ * them `hi` is an unrelated register and every vertex lands off-screen. */
 static inline int FixedMul(int a, int b)   /* 16.16 * 16.16 -> 16.16 */
 {
     int lo, hi;
-    __asm__ ("mul %2, %0" : "=r"(lo), "=r"(hi) : "r"(b), "0"(a) : "r30");
+    __asm__ ("mul %2, %0\n\t"
+             "mov r30, %1"
+             : "=r"(lo), "=&r"(hi)
+             : "r"(b), "0"(a)
+             : "r30");
     return (int)(((unsigned)lo >> 16) | ((unsigned)hi << 16));
 }
 ```
@@ -85,8 +110,26 @@ per pixel. Standard mitigations, all used here:
 
 ## 5. The rasterizer
 
-Write spans, not pixels, into KRAM. See [pcfx-king-framebuffer] for the layout
-(one word = two horizontal pixels, left pixel in the **high** byte).
+**First choose where pixels go** ([pcfx-3d-rasterizer] §0): a 64K direct-colour picture,
+or any layout where the written bank is fully fetched, is drawn into a **RAM work frame**
+and only its changed rows uploaded into a bank no BG reads (FE_game, the cube template);
+straight-into-KRAM spans pay only for a 256-colour picture. The FE_game design rules that
+apply to any mesh renderer:
+
+- **Near to far with a 1-bit coverage mask** instead of far-to-near painting: exactly the
+  painter's picture with no overdraw (FE_game: 2.7x–3.1x overdraw → 1x), and a triangle
+  whose box is all covered is dropped before its setup.
+- **Pick a filler per triangle**: flat-coloured (no texel fetch), one-colour, tiny (no
+  gradients, centroid colour), alpha only where the texture has transparent texels.
+  Decide flat triangles offline in the asset baker.
+- **Set triangles up in chunks** (64) by small passes that each fit the 1 KB icache.
+- **Clear and upload row extents** (the union of the old and new picture's), not boxes or
+  the screen.
+- **480i**: render both fields' pictures from one 480-row raster (each edge set up once)
+  and show them as a matched pair ([pcfx-3d-pipeline] §3).
+
+For the straight-into-KRAM path: write spans, not pixels. See [pcfx-king-framebuffer] for
+the layout (one word = two horizontal pixels, left pixel in the **high** byte).
 
 - **Set the KRAM write address once per span**, then burst direct inline `out.h` stores
   through the framebuffer helpers. Never call `king_kram_write()` or re-address per pixel.
@@ -94,9 +137,14 @@ Write spans, not pixels, into KRAM. See [pcfx-king-framebuffer] for the layout
   boundaries where you can; it halves your I/O writes.
 - **Batch texture+colormap loads 4 pixels at a time** to avoid the 2 KiB DRAM page
   thrash — the single biggest per-pixel win found here (§4 of [pcfx-v810-performance]).
+- **Schedule independent work between KRAM data writes** on retail hardware, while
+  preserving clustered main-RAM loads. The emulator's consecutive-OUT instruction
+  penalty does not describe the full KING drain wait; do not use dummy NOPs as a
+  throughput fix ([pcfx-v810-performance] §2.1).
 - **Keep the inner loop under 1 KB** or it evicts itself from the icache every iteration.
 - Painter's algorithm with a sort is usually cheaper than a Z-buffer: a Z-buffer costs a
-  read-modify-write per pixel and 60 KB of RAM you probably need elsewhere.
+  read-modify-write per pixel and 60 KB of RAM you probably need elsewhere. Sort with a
+  counting sort over depth keys, and draw near to far against a coverage mask (above).
 - Skip the screen clear if the scene covers the screen anyway.
 
 ## 6. Where the time actually goes
@@ -111,6 +159,12 @@ From a detailed 2 fps software-3D profile:
 | Flag-use stalls | 4.98% |
 | `LD_W` alone | 17.4% of opcode cycles |
 | `MUL` / `DIV` | 4.96% / 2.51% |
+
+FE_game's battle after its optimisation rounds (480i, two fighters, pcfxemu): textured
+filler 15%, vertices 11%, the floor's per-line affine IRQ 7%, fetch 7%, flat filler 7%,
+edges 7%, gradients 7%, cull 5%; `mul` ~13% of the cycles (16 a vertex, ~20 a textured
+triangle: what remains is needed), flag stalls 1.8%, ~2150 icache misses a field. Once
+memory, icache and stalls are fixed, multiplies do show up — but as a floor, not a lever.
 
 **Loads and memory locality dominate, not arithmetic.** The lesson from this profile:
 "reducing memory/page pressure is at least as important as replacing another multiply".

@@ -105,12 +105,39 @@ Note the band fills need no per-row loop at all: rows are contiguous in KRAM, so
 
 ### Two pitfalls that cost real hours here
 
-- **Use `out.h`, never `out.w`.** The PC-FX has no 32-bit I/O write; `out.w` is split into
-  two 16-bit writes *and* takes a **+3 cycle** consecutive-I/O penalty versus +1 for
-  `out.h`. Packing two KRAM words into one `out.w` is measurably **slower**. This was
-  tested and rejected in doom-pcfx.
+- **Use `out.h` for the KRAM data stream.** The PC-FX has no 32-bit I/O write; `out.w` is
+  split into two 16-bit writes and the emulator's instruction model charges it a larger
+  consecutive-I/O penalty. Packing two KRAM words into one `out.w` was measurably
+  **slower** in the existing renderer tests because of the split writes and packing
+  cost. Keep the stream on `out.h` unless a target A/B says otherwise. The 2026
+  real-hardware probe below measured `out.h` only, not `out.w`.
 - **`in.*` only works on the I/O bus.** An `in.*` against main RAM returns 0 — this caused
   a real depacker bug. Use `ld.*`/`st.*` for RAM.
+
+### Retail-hardware write timing
+
+The emulator's `out.h` base/pairing cost is not the full cost of writing through KING's
+KRAM data port. A cached dense `out.h` probe on retail hardware measured **530–533 ns per
+16-bit KRAM word** on idle banks A and B (about **11.4 V810 clocks** at 21.477 MHz).
+Four explicit NOPs between writes reduced the probe's corrected `out.h` service cost on
+bank A to **344–346 ns** (about **7.4 clocks**, excluding the four spacer NOPs). The
+spacer cycles still execute, so adding NOPs does not improve total throughput. The
+useful optimization is to schedule independent work between stores so KING can drain a
+word while the CPU computes the next one.
+
+At that dense rate, a 30,720-word full-screen 8bpp clear costs roughly **16.3–16.4 ms**
+before loop/setup overhead. Avoid clearing a whole page when dirty-region erasure or
+full-screen coverage can do the job. The probe verified data and guard words over
+4,096/16,384/30,720-write trials, but it did not capture the exact READY transition or
+publish active-display contention timings. It used timed kernels from build
+`7C1038B50E`; the prompt-only rebuild in the findings folder was not rerun on hardware.
+
+The emulator's KING source models a nominal roughly 16-clock dense latch interval plus
+display-fetch contention; that conflicts with this idle-bank measurement. Treat the
+hardware result as scoped to its tested stream and keep the discrepancy unresolved.
+See [pcfx-v810-performance] §2.1 and
+`findings/king_write_test_20261014/README.md` plus
+`findings/hardware_results.txt` for the measurement limits and summary.
 
 ## 2. Indexed pixel layout and the direct-color exception
 
@@ -223,6 +250,19 @@ produces visible glitches (a real fix in the bundled Doom port).
 Triple buffering lets game logic start the next frame without waiting for the flip; only
 add it once double buffering is correct.
 
+### Put the two buffers in different KRAM banks
+
+PAGE0 and PAGE1 above both lie in **bank A** (word address bit 17 = 0). KRAM is two
+16-bit DRAM chips, bank A (0x00000–0x1FFFF) and bank B (0x20000–0x3FFFF), each with its
+own bus; a CPU write waits only while a BG fetches from **its** bank, and microprogram
+slot j reads bank A for j < 8 and bank B for j ≥ 8. So with the back buffer in the other
+bank (and the microprogram's slots moved to the shown buffer's bank at each flip), the
+writes never compete with the display. This matters little for an 8bpp BG (4 slots: a
+console write measured 698 ns against 566 in blanking) and a lot for 64K or 16M (8
+slots: 2289 ns). KRAM *pages* (address bit 31, register 0x0F) are halves of the same
+chips and do not help. A 16bpp renderer that moves the flip into a per-field KING IRQ
+and uploads from a RAM frame: [pcfx-3d-pipeline] (template) and [pcfx-3d-rasterizer] §8.
+
 ## 5. Making the blit fast
 
 The framebuffer blit is usually one of the top costs in a software renderer.
@@ -232,9 +272,13 @@ The framebuffer blit is usually one of the top costs in a software renderer.
   then erase each page's previous moving-object bounds before drawing its new bounds.
 - **Clear only what you must.** A full-screen clear is 30720 `out.h`s. If the renderer
   covers the screen anyway (a 3D world with a floor and ceiling), skip the clear entirely.
-- **`out.h` beats `out.w`** (§1). Do not re-litigate this; it is measured.
-- Consecutive `out.h` costs +1 each; interleaving a little ALU work between stores can
-  avoid the pairing penalty, but only matters in genuinely hot loops.
+- **`out.h` beats `out.w` in the existing renderer tests** (§1). The real-hardware probe
+  covered only `out.h`, so do not claim a hardware `out.w` comparison from it.
+- In pcfxemu, consecutive `out.h` costs one extra instruction-model cycle. On real
+  hardware, a following KRAM write can also wait for KING's prior word to drain. In a
+  hot loop, schedule useful independent work between stores; do not add dummy NOPs.
+  Confirm whole-loop time on the target because the emulator and the direct idle-bank
+  probe disagree on the dense write interval.
 - The KING profiler reports CPU KRAM writes per field — use it to check the blit is the
   size you think it is. See [pcfx-emulator-testing].
 

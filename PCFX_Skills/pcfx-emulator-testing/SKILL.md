@@ -211,3 +211,25 @@ original too.
 ## Related
 
 [pcfx-bringup] to produce the disc · [pcfx-v810-performance] for what the numbers mean.
+
+## The check loop: `make fx-check` (scripts/pcfx-fx.py)
+
+For performance and visual-regression work in any project, don't write one-off hash
+scripts or screenshot diffs. Describe the scenes once in `fx.txt` next to the Makefile:
+
+```
+set build   make cd                 # appended per disc: make variables
+set map     build/game.map          # for bench=
+disc  fe     build/game.cue
+disc  bench  build_bench/game.cue  map=build_bench/game.map  BUILD=build_bench EXTRA=-DBENCH
+scene title  fe    2600
+scene bench  bench 4000 bench=g_bench_fields pictures=48 pad=tests/bench.cmd
+```
+
+`make fx-check` builds, runs every scene headless in parallel and prints one line each:
+`bench 256x480 499 5.77 pic/s base 510 -2.2% pic same fields: same pictures, other timing`.
+`make fx-bless` accepts the results; `make fx-look SCENE=x` writes a base|now|change
+sheet only when a line says DIFF. Works in every mode the emulator outputs (256x240,
+256x480 interlaced — compared field by field, so a swapped field order is a DIFF —
+and 1024x480 mixed). Give a flagged disc its own BUILD dir: make does not see flag
+changes. A bench is a u32 the program writes (fields taken for N pictures; lower better).

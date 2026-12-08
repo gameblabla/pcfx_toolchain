@@ -1,54 +1,60 @@
 /*
- * cube3d.c - rotating flat-shaded cube on PC-FX, 100% software 3D.
+ * cube3d.c - rotating flat-shaded cube on PC-FX, 100% software 3D, drawn the
+ * way the FE_game renderer draws (PCFX_Skills/pcfx-3d-rasterizer §8):
  *
- * The complete pipeline, top to bottom, in fixed point, no floats:
- *   BAM trig -> rotation matrix -> transform 8 vertices -> perspective
- *   projection (one divide per vertex) -> backface cull -> painter's sort
- *   -> span rasterizer into KING BG0's KRAM bitmap.
+ *   - KING BG0 in direct-colour 64K mode (Y8U4V4 per pixel, Y = 0 transparent):
+ *     no palette, every face keeps its own hue and a smooth light level.
+ *   - The picture is drawn into a RAM WORK FRAME, never into KRAM directly, and
+ *     only the rows' changed extents are uploaded.
+ *   - 480i FIELD-AWARE (default): the even field and the odd field each get
+ *     their own 256x240 picture, the odd one sampled half a row lower. Both are
+ *     ONE raster of 480 frame rows (row j sampled at picture y = (j + 1) / 2), so
+ *     every edge is set up once for both pictures.
+ *   - 240p PROGRESSIVE (button I, or -DCUBE_PROGRESSIVE): the same raster,
+ *     even frame rows only; the two KRAM banks are the two buffers.
+ *   - Each parity's picture lives in its own KRAM bank (A = 0x00000, B =
+ *     0x20000). A CPU write into a bank the display fetches from waits for KING;
+ *     into a bank nothing fetches from it runs at the full rate. So a picture is
+ *     uploaded only while the display shows the OTHER bank in both fields.
+ *   - A KING raster IRQ (line 8, vertical blank) is the per-field service: it
+ *     writes the microprogram and BG0's CG address for the bank to show.
  *
- * This is a VERIFIED template: it builds, boots, and runs at a measured
- * frame rate; see PCFX_Skills/pcfx-3d-pipeline/SKILL.md for the numbers
- * and for what to change to make it faster or prettier.
- *
- * Build:
- *   export PCFX_TOOLKIT_ROOT=..; export V810_GCC=$PCFX_TOOLKIT_ROOT/toolchain/v810-gcc
- *   export PATH=$V810_GCC/bin:$PATH
- *   make cd && make run        # screenshot
- *   make prof                  # V810 cycle profile
+ * Integer only. Build: make cd && make run; make hosttest (host oracle).
  */
 
+#ifdef HOST_TEST
+#include <stdint.h>
+typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32;
+typedef int16_t s16; typedef int32_t s32;
+#else
 #include <pcfx/types.h>
 #include <pcfx/king.h>
 #include <pcfx/tetsu.h>
 #include <pcfx/contrlr.h>
+#include <pcfx/v810.h>
+#endif
 #include "sin_table.h"
 
 /* --------------------------------------------------------------- screen --- */
-#define SCR_W         128u                      /* logical render canvas */
-#define SCR_H         120u
-#define WORDS_PER_ROW 128u                      /* BG0 remains 256 wide */
-#define PAGE_WORDS    (WORDS_PER_ROW * 240u)   /* 30720-word page stride */
-#define PAGE0_BASE    0x00000u
-#define PAGE1_BASE    PAGE_WORDS
-#define CX            64
-#define CY            60
+#define PIC_W        256                 /* one field's picture: 256 x 240    */
+#define PIC_H        240
+#define FRAME_H      (2 * PIC_H)         /* the work frame: both pictures woven */
+#define BANK_WORDS   0x20000u            /* KRAM bank B starts at word 0x20000 */
+#define CX           128                 /* screen centre, pixels             */
+#define CY           120
 
 /* ---------------------------------------------------------- fixed point --- */
-typedef int32_t fx;                            /* Q16.16 */
+typedef int32_t fx;                      /* Q16.16 */
 #define FX_SHIFT 16
 #define FX_ONE   (1 << FX_SHIFT)
-#define FX_HALF  (1 << (FX_SHIFT - 1))
 
-#define FX_FROM_INT(i)  ((fx)((i) << FX_SHIFT))
-#define FX_TO_INT(f)    ((int)((f) >> FX_SHIFT))
-
-/* 16.16 * 16.16 -> 16.16 using the hardware MUL (low in the reg, high in
- * r30). GCC 4.9.4 will NOT produce this from (int64)a*b -- it calls
- * __muldi3, which is far slower. Do not "simplify" this. */
+/* 16.16 * 16.16 -> 16.16 with the V810's widening MUL (low word in the
+ * register, high word in r30). The clobber and the early-clobber output are
+ * both load-bearing: pcfx-3d-pipeline §1b. */
 static inline fx fx_mul(fx a, fx b)
 {
 #ifdef HOST_TEST
-    return (int)(((int64_t)a * b) >> FX_SHIFT);
+    return (fx)(((int64_t)a * b) >> FX_SHIFT);
 #else
     int lo, hi;
     __asm__ ("mul %2, %0\n\t"
@@ -60,88 +66,30 @@ static inline fx fx_mul(fx a, fx b)
 #endif
 }
 
-/* Set KRAM_AWR inline. This is the same encoding as libpcfx's
- * king_set_kram_write(), but avoids a call on every hot span/row. */
-static inline __attribute__((always_inline)) void kram_set_write_inline(
-    u32 addr, int incr)
-{
-#ifdef HOST_TEST
-    king_set_kram_write(addr, incr);
-#else
-    /* A[17:0], signed increment field [27:18]. */
-    u32 command = addr | (((u32)incr & 0x000003ffu) << 18);
-    __asm__ volatile (
-        "out.h %[reg], 0x600[r0]\n"
-        "out.w %[command], 0x604[r0]"
-        : : [reg] "r" ((u16)0x000d), [command] "r" (command));
-#endif
-}
-
-/* KRAM_AWR leaves KRAM_DATA (register 0x0e) selected by the next latch.
- * Calling libpcfx's out-of-line king_kram_write() for every word would
- * redundantly latch 0x0e again and pay a jal/jmp pair. */
-static inline __attribute__((always_inline)) void kram_write_latched(u16 word)
-{
-#ifdef HOST_TEST
-    king_kram_write(word);
-#else
-    __asm__ volatile ("out.h %0, 0x604[r0]" : : "r" (word));
-#endif
-}
-
-static inline __attribute__((always_inline)) void kram_begin_burst(void)
-{
-#ifndef HOST_TEST
-    __asm__ volatile ("out.h %0, 0x600[r0]" : : "r" ((u16)0x000e));
-#endif
-}
-
-/* Q16.16 / Q16.16 -> Q16.16. Goes through 64-bit; fine for per-vertex and
- * per-edge divides, NEVER inside a per-pixel loop (pcfx-fixed-point). */
-static inline fx fx_div(fx a, fx b)
-{
-    return (fx)((((int64_t)a) << FX_SHIFT) / b);
-}
-
-/* Per-scanline edge step: (dx / dy) as Q16.16. dy=0 (flat edge) -> 0. */
-static inline fx fx_step(int dx, int dy)
-{
-    return dy ? (fx)(((int64_t)dx << FX_SHIFT) / dy) : 0;
-}
-
 /* ------------------------------------------------------------- BAM trig --- */
-#define BAM_ONE   1024                          /* binary angle: 1024 = turn */
-#define BAM_MASK  (BAM_ONE - 1)
-#define BAM_90    (BAM_ONE >> 2)
-
+#define BAM_MASK 1023                    /* binary angle: 1024 = one turn     */
 static inline int fx_sin(int a) { return g_sin[a & BAM_MASK]; }
-static inline int fx_cos(int a) { return g_sin[(a + BAM_90) & BAM_MASK]; }
+static inline int fx_cos(int a) { return g_sin[(a + 256) & BAM_MASK]; }
 
 /* ------------------------------------------------------------ 3D types --- */
 typedef struct { fx x, y, z; } vec3;
+typedef struct { fx m[3][3]; } mat3;     /* v' = M v, m[col][row]             */
+typedef struct { int32_t x, y; fx z; } pt2;   /* screen x y in Q8 pixels (1/256) */
 
-typedef struct { fx m[3][3]; } mat3;   /* v' = M * v, m[col][row] */
-
-typedef struct {
-    int sx, sy;                          /* projected screen coordinates */
-    fx z;                                /* view-space depth (for sort)  */
-} pt2;
-
-/* ----------------------------------------------------------- matrix ops --- */
 static void mat_rot_x(mat3 *m, int bam)
 {
-    fx s = (fx)fx_sin(bam) << 8, c = (fx)fx_cos(bam) << 8;
-    m->m[0][0] = FX_ONE; m->m[0][1] = 0;      m->m[0][2] = 0;
-    m->m[1][0] = 0;     m->m[1][1] = c;       m->m[1][2] = s;
-    m->m[2][0] = 0;     m->m[2][1] = -s;      m->m[2][2] = c;
+    fx s = (fx)fx_sin(bam) * 256, c = (fx)fx_cos(bam) * 256;
+    m->m[0][0] = FX_ONE; m->m[0][1] = 0;  m->m[0][2] = 0;
+    m->m[1][0] = 0;      m->m[1][1] = c;  m->m[1][2] = s;
+    m->m[2][0] = 0;      m->m[2][1] = -s; m->m[2][2] = c;
 }
 
 static void mat_rot_y(mat3 *m, int bam)
 {
-    fx s = (fx)fx_sin(bam) << 8, c = (fx)fx_cos(bam) << 8;
-    m->m[0][0] = c;     m->m[0][1] = 0;       m->m[0][2] = -s;
-    m->m[1][0] = 0;     m->m[1][1] = FX_ONE;  m->m[1][2] = 0;
-    m->m[2][0] = s;     m->m[2][1] = 0;       m->m[2][2] = c;
+    fx s = (fx)fx_sin(bam) * 256, c = (fx)fx_cos(bam) * 256;
+    m->m[0][0] = c; m->m[0][1] = 0;      m->m[0][2] = -s;
+    m->m[1][0] = 0; m->m[1][1] = FX_ONE; m->m[1][2] = 0;
+    m->m[2][0] = s; m->m[2][1] = 0;      m->m[2][2] = c;
 }
 
 static void mat_mul(const mat3 *a, const mat3 *b, mat3 *out)
@@ -164,20 +112,23 @@ static vec3 v_transform(const mat3 *M, vec3 v)
 }
 
 /* ------------------------------------------------------------ camera ---
- * Camera at the origin looking down +z.  FOCAL = 64 px at z = 1.0, so a
- * 2-unit-wide cube centred at z = 3.0 spans about half the screen.
- * One divide per vertex -- never inside a span loop.                    */
-#define NEAR   FX_HALF                        /* 0.5: reject closer than this */
-#define FOCAL  FX_FROM_INT(64)
-#define CAMZ   FX_FROM_INT(3)                 /* cube centre distance        */
+ * Camera at the origin looking down +z, FOCAL pixels per unit at z = 1.
+ * Screen coordinates are kept in Q8 (1/256 pixel): sub-pixel vertices are what
+ * make the odd field's half-row offset (and slow rotation) look smooth. One
+ * 32-bit divide per vertex per axis, none per row or pixel.             */
+#define NEAR   (FX_ONE / 2)
+#define FOCAL  112
+#define CAMZ   (3 * FX_ONE)
 
 static int project(vec3 v, pt2 *o)
 {
+    int32_t zq;
     if (v.z <= NEAR)
-        return 0;
-    o->sx = CX + (int)(fx_div(fx_mul(v.x, FOCAL), v.z) >> FX_SHIFT);
-    o->sy = CY + (int)(fx_div(fx_mul(v.y, FOCAL), v.z) >> FX_SHIFT);
-    o->z  = v.z;
+        return 0;                        /* near-plane reject: never divide by ~0 */
+    zq = v.z >> 8;                       /* Q8 depth; |x| * FOCAL stays < 2^31  */
+    o->x = CX * 256 + (v.x * FOCAL) / zq;
+    o->y = CY * 256 - (v.y * FOCAL) / zq;
+    o->z = v.z;
     return 1;
 }
 
@@ -189,328 +140,374 @@ static const vec3 cube_v[8] = {
     {  FX_ONE,  FX_ONE,  FX_ONE }, { -FX_ONE,  FX_ONE,  FX_ONE },
 };
 
-/* Six faces as quads; each becomes two triangles. The winding below is what
- * makes backface culling show the front three faces.                    */
+/* Outward faces are clockwise on the screen (y grows downwards). The host
+ * oracle (hosttest.c) checks the screen test against geometry every frame. */
 static const int cube_faces[6][4] = {
-    { 4, 7, 6, 5 },   /* +z (front)   */
-    { 0, 1, 2, 3 },   /* -z (back)    */
-    { 0, 3, 7, 4 },   /* -x (left)    */
-    { 1, 5, 6, 2 },   /* +x (right)   */
-    { 3, 2, 6, 7 },   /* +y (top)     */
-    { 0, 4, 5, 1 },   /* -y (bottom)  */
+    { 4, 5, 6, 7 },   /* +z */
+    { 0, 3, 2, 1 },   /* -z */
+    { 0, 4, 7, 3 },   /* -x */
+    { 1, 2, 6, 5 },   /* +x */
+    { 3, 7, 6, 2 },   /* +y */
+    { 0, 1, 5, 4 },   /* -y */
 };
+static const int8_t face_n[6][3] = {
+    { 0, 0, 1 }, { 0, 0, -1 }, { -1, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 },
+};
+/* Face hues as Y8U4V4 (PCFX_Skills/pcfx-yuv-palette/rgb_to_yuv.py): the light
+ * scales Y, U and V are kept. Y = 0 is transparent in 64K mode, so a lit
+ * colour is clamped to Y >= 1. */
+static const u16 face_yuv[6] = { 0x6C6E, 0x8B64, 0x67C6, 0xC64A, 0xA493, 0x82AC };
 
-/* ------------------------------------------------------------ raster --- */
-/* Backface cull: signed area of the projected quad's first triangle.
- * With the winding above, outward faces give a positive area. */
-static inline int face_visible(pt2 p0, pt2 p1, pt2 p2)
+/* --------------------------------------------------------- work frame ---
+ * 256 x 480 Y8U4V4 words: frame row j is picture row j >> 1 of the parity j & 1
+ * field. Zero (transparent) wherever nothing is drawn. rx[j] = the columns
+ * [x0, x1) row j's drawn pixels lie in: what the next clear and upload cover. */
+typedef struct { int16_t x0, x1; } span;
+typedef u32 __attribute__((may_alias)) u32a;   /* two pixels per store */
+
+static u16  g_fb[FRAME_H][PIC_W] __attribute__((aligned(4)));
+static span g_rx[FRAME_H];               /* this picture's row extents        */
+
+/* ------------------------------------------------------------ raster ---
+ * A triangle walked over frame rows. Row j's centre is at picture y = (j + 1) / 2,
+ * Q8: j * 128 + 128. Fill rule: a pixel or row is in when its centre is at or
+ * right of / below the left / top edge and left of / above the right / bottom
+ * one, the same formula for every edge, so two triangles sharing an edge
+ * neither leave a crack nor draw a pixel twice.
+ * pm, pv: a row is drawn when ((j ^ pv) & pm) == 0 (pm = 0: both parities;
+ * pm = 1, pv = 0: the even rows only = the progressive picture).           */
+static int32_t edge_step(int32_t dx, int32_t dy)  /* Q16 pixels per frame row */
 {
-    return (p1.sx - p0.sx) * (p2.sy - p0.sy)
-         - (p2.sx - p0.sx) * (p1.sy - p0.sy) > 0;
+    /* dx / dy * 2^15 (a frame row is half a picture row): FE_game's 32-bit
+     * form, exact enough and no 64-bit divide (|dx| < 2^17: 512 pixels) */
+    return dy > 0 ? ((dx * 16384) / dy) * 2 : 0;
+}
+static int32_t edge_at(int32_t x0, int32_t s, int32_t k) /* x (Q16) k Q8 rows below */
+{
+    return x0 * 256 + (int32_t)(((int64_t)s * k) >> 7);
 }
 
-/* Fill one horizontal run into the KRAM bitmap. Words are 2 pixels:
- * x0 is rounded down to a word boundary, so a span may cover at most one
- * extra pixel -- invisible for an opaque closed mesh. */
-static void span_fill(u32 base, int y, int x0, int x1, u16 color)
+static void span_fill(u16 *row, span *ext, int xs, int xe, u16 c)
 {
-    int n;
-
-    if (x0 < 0)            x0 = 0;
-    if (x1 >= (int)SCR_W)  x1 = (int)SCR_W - 1;
-    x0 &= ~1;
-    x1 &= ~1;
-    if (x1 - x0 < 2)
+    u32 pair;
+    if (xs < 0) xs = 0;
+    if (xe > PIC_W) xe = PIC_W;
+    if (xs >= xe)
         return;
-    n = (x1 - x0) >> 1;
-    kram_set_write_inline(base + (u32)y * WORDS_PER_ROW + (u32)(x0 >> 1), 1);
-    kram_begin_burst();
-    while (n--)
-        kram_write_latched((u16)(color | (color << 8)));
+    if (xs < ext->x0) ext->x0 = (int16_t)xs;
+    if (xe > ext->x1) ext->x1 = (int16_t)xe;
+    if (xs & 1) row[xs++] = c;           /* then two pixels per 32-bit store  */
+    pair = (u32)c | ((u32)c << 16);
+    while (xs + 2 <= xe) { *(u32a *)(row + xs) = pair; xs += 2; }
+    if (xs < xe) row[xs] = c;
 }
 
-/* Flat triangle. a/b/c may be in any order; sorted internally.
- * One divide per edge (fx_step), then pure adds per scanline.        */
-static void tri_fill(u32 base, pt2 a, pt2 b, pt2 c, u16 color)
+static void tri_fill(pt2 a, pt2 b, pt2 c, u16 col, int pm, int pv)
 {
-    fx sl1, sl2, sr, xl, xr;
-    int y0, y1, y2, y, on2;
-
-    if (a.sy > b.sy) { pt2 t = a; a = b; b = t; }
-    if (a.sy > c.sy) { pt2 t = a; a = c; c = t; }
-    if (b.sy > c.sy) { pt2 t = b; b = c; c = t; }
-
-    y0 = a.sy; y1 = b.sy; y2 = c.sy;
-    if (y2 < 0 || y0 >= (int)SCR_H)
+    int32_t sac, sab, sbc, j, jm, je, xa, xb, ll;
+    if (a.y > b.y) { pt2 t = a; a = b; b = t; }
+    if (a.y > c.y) { pt2 t = a; a = c; c = t; }
+    if (b.y > c.y) { pt2 t = b; b = c; c = t; }
+    j  = (a.y - 1) >> 7;                 /* first frame row whose centre >= a.y */
+    jm = (b.y - 1) >> 7;                 /* where b-c takes over from a-b       */
+    je = (c.y - 1) >> 7;                 /* end (exclusive)                     */
+    if (j < 0) j = 0;
+    if (jm < j) jm = j;
+    if (je > FRAME_H) je = FRAME_H;
+    if (jm > je) jm = je;
+    if (j >= je)
         return;
-    if (y0 < 0) y0 = 0;
-    if (y2 >= (int)SCR_H) y2 = (int)SCR_H - 1;
-
-    sl1 = fx_step(b.sx - a.sx, b.sy - a.sy);   /* edge a->b  */
-    sl2 = fx_step(c.sx - b.sx, c.sy - b.sy);   /* edge b->c  */
-    sr  = fx_step(c.sx - a.sx, c.sy - a.sy);   /* edge a->c  */
-
-    on2 = (y1 == a.sy);                        /* flat top: start on b->c */
-    xl = FX_FROM_INT(on2 ? b.sx : a.sx);
-    xr = FX_FROM_INT(a.sx);
-
-    /* Walk the edges down to y0 for any rows above the screen. */
-    for (y = a.sy; y < y0; y++) {
-        if (y == y1 && y1 > a.sy) { xl = FX_FROM_INT(b.sx); on2 = 1; }
-        xl += (y >= y1) ? sl2 : sl1;
-        xr += sr;
-    }
-
-    for (y = y0; y <= y2; y++) {
-        int xs = FX_TO_INT(xl), xe = FX_TO_INT(xr), t;
-        if (xs > xe) { t = xs; xs = xe; xe = t; }
-        span_fill(base, y, xs, xe, color);
-        if (y == y1 && y1 > a.sy) { xl = FX_FROM_INT(b.sx); on2 = 1; }
-        xl += (y >= y1) ? sl2 : sl1;
-        xr += sr;
-    }
-}
-
-/* ------------------------------------------------------------ KING --- */
-/* Raw 16-bit KING register write (no libpcfx helper for 0x38..0x3d). */
-static void king_reg16(u16 reg, u16 value)
-{
-#ifdef HOST_TEST
-    (void)reg; (void)value;
-#else
-    __asm__ volatile (
-        "out.h %[reg], 0x600[r0]\n"
-        "out.h %[value], 0x604[r0]\n"
-        : : [reg] "r" (reg), [value] "r" (value));
-#endif
-}
-
-static void kram_fill(u32 base, u16 word, u32 count)
-{
-    kram_set_write_inline(base, 1);
-    kram_begin_burst();
-    while (count--)
-        kram_write_latched(word);
-}
-
-typedef struct { int x0, y0, x1, y1; } dirty_rect;
-
-/* Clear only the bounds occupied the last time this KRAM page was used.
- * The two pages keep independent rectangles because each is revisited two
- * rendered frames later.  Bounds are word-aligned and inclusive. */
-static void clear_dirty(u32 base, const dirty_rect *r)
-{
-    int y;
-    u32 words;
-
-    if (r->x1 < r->x0 || r->y1 < r->y0)
-        return;
-    words = (u32)(r->x1 - r->x0 + 1) >> 1;
-    for (y = r->y0; y <= r->y1; y++) {
-        u32 n = words;
-        kram_set_write_inline(base + (u32)y * WORDS_PER_ROW +
-                              (u32)(r->x0 >> 1), 1);
-        kram_begin_burst();
-        while (n--)
-            kram_write_latched(0x0000);
+    sac = edge_step(c.x - a.x, c.y - a.y);
+    sab = edge_step(b.x - a.x, b.y - a.y);
+    sbc = edge_step(c.x - b.x, c.y - b.y);
+    /* which side is the long edge a-c on, at b's height? */
+    ll = (int32_t)(((int64_t)sac * (b.y - a.y)) >> 7) + a.x * 256 < b.x * 256;
+    xa = edge_at(a.x, sac, j * 128 + 128 - a.y);     /* long edge at row j   */
+    xb = edge_at(a.x, sab, j * 128 + 128 - a.y);     /* short edge at row j  */
+    for (;;) {
+        for (; j < jm; j++, xa += sac, xb += sab) {
+            if ((j ^ pv) & pm) continue;
+            {
+                const int32_t l = ll ? xa : xb, r = ll ? xb : xa;
+                span_fill(g_fb[j], &g_rx[j], (l + 0x7FFF) >> 16, (r + 0x7FFF) >> 16, col);
+            }
+        }
+        if (jm >= je)
+            break;
+        xb = edge_at(b.x, sbc, j * 128 + 128 - b.y);  /* recomputed, not accumulated */
+        sab = sbc;
+        jm = je;
     }
 }
 
-/* ------------------------------------------------------ frame timing --- */
-/* Canonical Tetsu wait, V810 asm, port 0x300 read twice (hardware bug).
- * Copy verbatim -- see PCFX_Skills/pcfx-frame-timing. */
-static inline void wait_frame(void)
+/* Clear the RAM frame where the last picture was drawn (cheap: plain RAM). */
+static void frame_clear(void)
 {
+    int j;
+    for (j = 0; j < FRAME_H; j++) {   /* every row with pixels, whatever the mode */
+        span *e = &g_rx[j];
+        if (e->x1 > e->x0) {
+            /* two pixels a store. The empty asm keeps clang from turning the
+             * loop into a memset call: libgamefx's memset stores a byte at a
+             * time, and that call was the hottest code of the program
+             * (FE_game hit the same with its clear_frame). */
+            u16 *row = g_fb[j];
+            int x = e->x0 & ~1;
+            u32a *p = (u32a *)(row + x), *q = (u32a *)(row + ((e->x1 + 1) & ~1));
+            do { *p++ = 0; __asm__ volatile ("" : "+r"(p)); } while (p < q);
+        }
+        e->x0 = PIC_W; e->x1 = 0;        /* empty                              */
+    }
+}
+
+/* --------------------------------------------------------------- scene --- */
+typedef struct { int yaw, pitch; } pose;
+
+/* Transform, light, cull, raster one pose into the work frame (pm/pv as above).
+ * A convex mesh after back-face culling has no overlapping faces, so it needs
+ * no depth sort and no coverage mask; FE_game's general renderer adds both
+ * (pcfx-3d-rasterizer §8). Returns the number of visible faces.            */
+static int render_pose(const pose *ps, int pm, int pv)
+{
+    mat3 mr, my, rot;
+    pt2 scr[8];
+    int i, f, nvis = 0;
+    mat_rot_x(&mr, ps->pitch);
+    mat_rot_y(&my, ps->yaw);
+    mat_mul(&my, &mr, &rot);
+    for (i = 0; i < 8; i++) {
+        vec3 v = v_transform(&rot, cube_v[i]);
+        v.z += CAMZ;
+        if (!project(v, &scr[i]))
+            return 0;
+    }
+    frame_clear();
+    for (f = 0; f < 6; f++) {
+        const int *q = cube_faces[f];
+        pt2 p0 = scr[q[0]], p1 = scr[q[1]], p2 = scr[q[2]], p3 = scr[q[3]];
+        int64_t cross = (int64_t)(p1.x - p0.x) * (p2.y - p0.y)
+                      - (int64_t)(p2.x - p0.x) * (p1.y - p0.y);
+        fx nz;
+        int32_t y, lvl;
+        if (cross <= 0)
+            continue;                    /* back face (or edge-on)             */
+        nvis++;
+        /* view-space normal z: one column of the matrix, no normal transform */
+        nz = rot.m[0][2] * face_n[f][0] + rot.m[1][2] * face_n[f][1] + rot.m[2][2] * face_n[f][2];
+        lvl = 80 + ((-nz) >> 9);         /* 80 .. 208 of 256                  */
+        if (lvl > 256) lvl = 256;
+        y = (int32_t)((face_yuv[f] >> 8) * lvl) >> 8;
+        if (y < 1) y = 1;                /* Y = 0 would be transparent         */
+        {
+            const u16 col = (u16)((y << 8) | (face_yuv[f] & 0xFF));
+            tri_fill(p0, p1, p2, col, pm, pv);
+            tri_fill(p0, p2, p3, col, pm, pv);
+        }
+    }
+    return nvis;
+}
+
+/* =================================================================== *
+ *  Everything below talks to the hardware.                            *
+ * =================================================================== */
 #ifndef HOST_TEST
-    __asm__ volatile (
-        "movea 0x20A0, r0, r12\n"
-        "movea 0x3FE0, r0, r13\n"
-        "1:\n"
-        "in.h 0x300[r0], r10\n"
-        "in.h 0x300[r0], r11\n"
-        "and r13, r10\n"
-        "and r13, r11\n"
-        "cmp r10, r11\n"
-        "bne 1b\n"
-        "cmp r10, r12\n"
-        "bne 1b\n"
-        "2:\n"
-        "in.h 0x300[r0], r10\n"
-        "in.h 0x300[r0], r11\n"
-        "and r13, r10\n"
-        "and r13, r11\n"
-        "cmp r10, r11\n"
-        "bne 2b\n"
-        "cmp r10, r12\n"
-        "be 2b\n"
-        : : : "r10", "r11", "r12", "r13");
-#endif
+
+static inline __attribute__((always_inline)) void king_reg(unsigned reg, unsigned value)
+{
+    __asm__ volatile ("out.h %0, 0x600[r0]\n\tout.h %1, 0x604[r0]"
+                      : : "r"((u16)reg), "r"((u16)value) : "memory");
 }
 
-/* ------------------------------------------------------------ main --- */
-typedef struct { int idx; fx z; } face_rec;
+/* KRAM write address (KING register 0x0D, increment in bits 27..18), then
+ * select KRAM data (0x0E) and stream words to 0x604. Inline: no call per run. */
+static inline __attribute__((always_inline)) void kram_seek(u32 addr)
+{
+    const u32 cmd = addr | (1u << 18);
+    __asm__ volatile ("out.h %0, 0x600[r0]\n\tout.w %1, 0x604[r0]\n\tout.h %2, 0x600[r0]"
+                      : : "r"((u16)0x0D), "r"(cmd), "r"((u16)0x0E) : "memory");
+}
 
-static u16 face_color[6];
-volatile u32 g_rendered_frames;
+/* ------------------------------------------------- the per-field service ---
+ * KRAM holds four 256x256 64K pictures: slot (bank, buf) at bank * 0x20000 +
+ * buf * 0x10000. g_shown[p] is the slot fields of parity p show. The main loop
+ * puts the next pair in g_next[] and sets g_flip; the IRQ (vertical blank, line
+ * 8) applies both at once and clears g_flip, so the two fields always show two
+ * pictures of the same instant, and a slot is never written while shown.     */
+#define SLOT(bank, buf) ((u32)(bank) * BANK_WORDS + (u32)(buf) * 0x10000u)
+static volatile u32 g_shown[2], g_next[2];
+static volatile u32 g_flip;
+static volatile u32 g_cur;               /* the bank the current field fetches */
+volatile u32 g_fields;                   /* fields serviced                    */
+volatile u32 g_rendered_frames;          /* pictures completed                 */
+#define RASTER_LINE 8                    /* vertical blank: the picture starts at 22 */
 
-#ifndef HOST_TEST
+static void field_irq(void)
+{
+    unsigned ar, field, bank, j;
+    u32 addr;
+    __asm__ volatile ("in.h 0x600[r0], %0" : "=r"(ar));   /* the interrupted select; acknowledges */
+    if (ar & 0x800u) {                   /* the raster IRQ (another KING cause is not the field's) */
+        field = (unsigned)tetsu_get_field() & 1u;
+        /* g_flip 2 (480i) waits for an even field: a pair is then shown even
+         * field first, as one interlaced frame; 1 (240p) applies at once */
+        if (g_flip == 1 || (g_flip == 2 && field == 0)) {
+            g_shown[0] = g_next[0]; g_shown[1] = g_next[1]; g_flip = 0;
+        }
+        addr = g_shown[field];
+        bank = addr >> 17;
+        king_reg(0x15, 0);               /* microprogram off while it is written */
+        king_reg(0x13, 0);
+        __asm__ volatile ("out.h %0, 0x600[r0]" : : "r"((u16)0x14) : "memory");
+        for (j = 0; j < 16; j++) {       /* a slot reads the bank it sits in: 0..7 A, 8..15 B */
+            const unsigned code = (j >> 3) == bank ? (unsigned)KING_CODE_BG0_CG_0 + (j & 7u)
+                                                   : (unsigned)KING_CODE_NOP;
+            __asm__ volatile ("out.h %0, 0x604[r0]" : : "r"((u16)code) : "memory");
+        }
+        king_reg(0x15, 1);
+        king_reg(0x21, addr >> 10);      /* BG0 CG address, 1024-word units    */
+        king_reg(0x23, addr >> 10);      /* BG0SUB follows BG0                 */
+        king_reg(0x44, RASTER_LINE);
+        g_cur = bank;
+        g_fields++;
+    }
+    __asm__ volatile ("out.h %0, 0x600[r0]" : : "r"((u16)(ar & 0x7Fu)) : "memory");
+}
+
+/* Upload parity p's rows (frame rows 2r + p) into slot `addr`: per row the
+ * union of what the slot holds and what the frame holds, so the old picture's
+ * pixels are overwritten by the frame's zeros. One seek per changed row.
+ * The slot is not shown; its bank may be (the other buffer): then each word
+ * waits for KING in the active display, so the caller writes the bank the
+ * current field does not fetch first.                                      */
+static span g_kx[4][PIC_H];              /* what each slot holds, per row      */
+static void upload(u32 addr, int p)
+{
+    span *kx = g_kx[addr >> 16];
+    int r;
+    for (r = 0; r < PIC_H; r++) {
+        const span n = g_rx[2 * r + p];
+        span *k = &kx[r];
+        int a = k->x0 < n.x0 ? k->x0 : n.x0, b = k->x1 > n.x1 ? k->x1 : n.x1;
+        const u16 *src, *end;
+        if (a >= b) continue;
+        kram_seek(addr + (u32)r * PIC_W + (u32)a);
+        src = g_fb[2 * r + p] + a; end = g_fb[2 * r + p] + b;
+        do __asm__ volatile ("out.h %0, 0x604[r0]" : : "r"(*src) : "memory");
+        while (++src < end);
+        *k = n;
+    }
+}
+
+static void flip(u32 even, u32 odd, int at_even_field)
+{
+    g_next[0] = even; g_next[1] = odd;
+    g_flip = at_even_field ? 2u : 1u;
+}
+static void flip_wait(void) { while (g_flip) { } }   /* the old front is free after this */
+
+static void kram_zero(u32 addr, u32 n)
+{
+    kram_seek(addr);
+    while (n--) __asm__ volatile ("out.h %0, 0x604[r0]" : : "r"((u16)0) : "memory");
+}
+
+static void set_tetsu(int progressive)
+{
+    tetsu_set_video_mode(progressive ? TETSU_LINES_262 : TETSU_LINES_INTERLACED, 0,
+                         TETSU_DOTCLOCK_5MHz, TETSU_COLORS_16, TETSU_COLORS_16,
+                         0, 0, 1, 0, 0, 0, 0);   /* KING BG0 only */
+}
+
 int main(void)
 {
-    u16 microprogram[16];
-    face_rec sort[6];
-    u32 back = 1;
-    dirty_rect dirty[2] = { { 0, 0, -1, -1 }, { 0, 0, -1, -1 } };
-    unsigned i;
-    int yaw = 0, pitch = 32;
+    u16 mp[16];
+    pose ps = { 0, 32 };
+    unsigned j, buf = 0, pbank = 0, last_pad = 0;
+#ifdef CUBE_PROGRESSIVE
+    int progressive = 1;
+#else
+    int progressive = 0;
+#endif
 
     king_init();
     tetsu_init();
-
     king_set_kram_pages(0, 0, 0, 0);
-    king_set_bg_mode(KING_BGMODE_256_PAL, 0, 0, 0);
+    for (j = 0; j < 8; j++)  mp[j] = (u16)(KING_CODE_BG0_CG_0 + j);
+    for (; j < 16; j++)      mp[j] = KING_CODE_NOP;
+    king_disable_microprogram();
+    king_set_bg_mode(KING_BGMODE_64K, 0, 0, 0);
+    king_write_microprogram(mp, 0, 16);
+    king_enable_microprogram();
     king_set_bg_size(KING_BG0, KING_BGSIZE_256, KING_BGSIZE_256,
                      KING_BGSIZE_256, KING_BGSIZE_256);
-    king_set_bat_cg_addr(KING_BG0, 0, PAGE0_BASE >> 10);
-    king_set_bat_cg_addr(KING_BG0SUB, 0, PAGE0_BASE >> 10);
+    king_set_bat_cg_addr(KING_BG0, 0, 0);
+    king_set_bat_cg_addr(KING_BG0SUB, 0, 0);
     king_set_scroll(KING_BG0, 0, 0);
     king_set_scroll(KING_BG0SUB, 0, 0);
-
-    /* BG0 rotate microprogram.  A=D=0.5 stretches the 128x120 logical
-     * canvas to the 256x240 display for free. */
-    for (i = 0; i < 8; i++) microprogram[i] = KING_CODE_ROTATE;
-    for (; i < 16; i++)     microprogram[i] = KING_CODE_NOP;
-    king_disable_microprogram();
-    king_write_microprogram(microprogram, 0, 16);
-    king_enable_microprogram();
-    king_set_bg_prio(KING_BGPRIO_0, KING_BGPRIO_HIDE,
-                     KING_BGPRIO_HIDE, KING_BGPRIO_HIDE, 1);
-    king_reg16(0x38, 0x0080);
-    king_reg16(0x39, 0x0000);
-    king_reg16(0x3a, 0x0000);
-    king_reg16(0x3b, 0x0080);
-    king_reg16(0x3c, 0x0000);
-    king_reg16(0x3d, 0x0000);
-
-    tetsu_set_king_palette(0, 0, 0, 0);
-    tetsu_set_video_mode(TETSU_LINES_262, 0, TETSU_DOTCLOCK_5MHz,
-                         TETSU_COLORS_256, TETSU_COLORS_16,
-                         0, 0, 1, 0, 0, 0, 0);
-
-    /* Greys 1..64 for flat shading; entry 0 = black. Y8U4V4, U=V=8. */
-    for (i = 0; i < 256; i++)
-        tetsu_set_palette((u16)i, 0x0088);
-    for (i = 1; i <= 64; i++) {
-        u16 y = (u16)(i * 4 > 255 ? 255 : i * 4);
-        tetsu_set_palette((u16)i, (u16)((y << 8) | 0x88));
-    }
-
+    king_set_bg_prio(KING_BGPRIO_0, KING_BGPRIO_HIDE, KING_BGPRIO_HIDE,
+                     KING_BGPRIO_HIDE, 0);
+    tetsu_set_palette(0, 0x0088);        /* backdrop (Y = 0 pixels show it): black */
     contrlr_pad_init(0);
-    kram_fill(PAGE0_BASE, 0x0000, PAGE_WORDS);
-    kram_fill(PAGE1_BASE, 0x0000, PAGE_WORDS);
+
+    for (j = 0; j < 4; j++)              /* all four pictures empty           */
+        kram_zero((u32)j * 0x10000u, PIC_W * PIC_H);
+    for (j = 0; j < 4 * PIC_H; j++) { g_kx[j / PIC_H][j % PIC_H].x0 = PIC_W; g_kx[j / PIC_H][j % PIC_H].x1 = 0; }
+    for (j = 0; j < FRAME_H; j++) { g_rx[j].x0 = PIC_W; g_rx[j].x1 = 0; }
+
+    set_tetsu(progressive);
+    g_shown[0] = SLOT(0, 0); g_shown[1] = SLOT(1, 0);
+    irq_set_handler(0xD, field_irq);     /* level 13: KING (C handler, libgamefx's shim) */
+    irq_set_mask(0xFB);                  /* only level 13                      */
+    irq_set_level(8);
+    king_reg(0x44, RASTER_LINE);         /* raster compare line               */
+    king_reg(0x40, 2);                   /* KING raster IRQ on                */
+    irq_enable();
 
     for (;;) {
-        mat3 mr, my, rot;
-        vec3 view[8];
-        pt2  scr[8];
-        u32  base = back ? PAGE1_BASE : PAGE0_BASE;
-        int  nvis = 0, f, k;
-
-        yaw   += 8;              /* ~2.8 deg/frame at 60 fps */
-        pitch += 2;
-
-        /* 1. Build the rotation and transform all vertices. */
-        mat_rot_x(&mr, pitch);
-        mat_rot_y(&my, yaw);
-        mat_mul(&my, &mr, &rot);
-        for (i = 0; i < 8; i++)
-            view[i] = v_transform(&rot, cube_v[i]);
-
-        /* 2. Push the cube down the z axis and project.
-         *    All vertices stay in front of the camera here, so the guard
-         *    in project() never fires -- it is still required in general. */
-        for (i = 0; i < 8; i++) {
-            vec3 v = view[i];
-            v.z += CAMZ;
-            if (!project(v, &scr[i]))
-                goto next_frame;
+        const unsigned pad = (unsigned)contrlr_pad_read(0);
+        if ((pad & JOY_I) && !(last_pad & JOY_I)) {   /* switch 480i <-> 240p */
+            progressive ^= 1;
+            irq_disable();
+            set_tetsu(progressive);
+            irq_enable();
         }
+        last_pad = pad;
+        ps.yaw += 6;
+        ps.pitch += 2;
 
-        /* 3. Cull, shade, and collect visible faces.
-         *    Flat shade from the rotated face normal: v'_z = M[0][2] nx +
-         *    M[1][2] ny + M[2][2] nz, so a face's brightness is a sign
-         *    and one column of M -- no normal transforms, no normalize. */
-        for (f = 0; f < 6; f++) {
-            static const int norm_fx[6] = { 0, 0, -1, 1, 0, 0 };
-            static const int norm_fy[6] = { 0, 0, 0, 0, 1, -1 };
-            static const int norm_fz[6] = { 1, -1, 0, 0, 0, 0 };
-            const int *q = cube_faces[f];
-            pt2 p0 = scr[q[0]], p1 = scr[q[1]], p2 = scr[q[2]];
-            fx nz;
-            int sh;
-
-            if (!face_visible(p0, p1, p2))
-                continue;
-            sort[nvis].idx = f;
-            sort[nvis].z   = (scr[q[0]].z + scr[q[1]].z
-                            + scr[q[2]].z + scr[q[3]].z) >> 2;
-            nvis++;
-
-            nz = fx_mul(rot.m[0][2], FX_FROM_INT(norm_fx[f]))
-               + fx_mul(rot.m[1][2], FX_FROM_INT(norm_fy[f]))
-               + fx_mul(rot.m[2][2], FX_FROM_INT(norm_fz[f]));
-            sh = 8 + ((int)((nz + FX_ONE) >> (FX_SHIFT - 5)));  /* 8..72 */
-            if (sh > 64) sh = 64;
-            face_color[f] = (u16)sh;
-        }
-
-        /* 4. Painter's sort: far faces first (descending view z).
-         *    nvis <= 6 -- an insertion sort is cheaper than anything else. */
-        for (f = 1; f < nvis; f++) {
-            face_rec t = sort[f];
-            k = f;
-            while (k > 0 && sort[k - 1].z < t.z) {
-                sort[k] = sort[k - 1];
-                k--;
+        if (!progressive) {
+            /* matched pair: both pictures of one instant from one 480-row
+             * raster into the back slots, then flipped together */
+            const unsigned back = buf ^ 1u;
+            render_pose(&ps, 0, 0);      /* RAM only: overlaps the last flip */
+            flip_wait();                 /* the back slots are no longer shown */
+            {   /* the bank the field being scanned does not fetch first. The
+                 * second then goes in while its bank IS fetched (the shown
+                 * buffer beside it): each word waits for KING. pcfxemu: this
+                 * beats waiting for its free field (2.90 vs 3.12 fields a
+                 * picture); a console charges such a word more (~2.3 us under a
+                 * 64K BG, lab-measured, against the emulator's ~1.6), so
+                 * -DCUBE_WAIT_FREE_BANK is the variant to time on hardware. */
+                const unsigned first = g_cur ^ 1u;
+                upload(SLOT(first, back), (int)first);
+#ifdef CUBE_WAIT_FREE_BANK
+                while (g_cur == (first ^ 1u)) { }
+#endif
+                upload(SLOT(first ^ 1u, back), (int)(first ^ 1u));
             }
-            sort[k] = t;
+            flip(SLOT(0, back), SLOT(1, back), 1);
+            buf = back;
+        } else {
+            /* one 240-row picture (the even rows) into the bank not shown;
+             * both fields show the same picture */
+            const unsigned back = pbank ^ 1u;
+            render_pose(&ps, 1, 0);
+            flip_wait();
+            upload(SLOT(back, 0), 0);
+            flip(SLOT(back, 0), SLOT(back, 0), 0);
+            pbank = back;
         }
-
-        /* 5. Erase only this page's previous cube, then rasterize into it. */
-        clear_dirty(base, &dirty[back]);
-        {
-            dirty_rect next = { (int)SCR_W, (int)SCR_H, -1, -1 };
-            for (i = 0; i < 8; i++) {
-                if (scr[i].sx < next.x0) next.x0 = scr[i].sx;
-                if (scr[i].sx > next.x1) next.x1 = scr[i].sx;
-                if (scr[i].sy < next.y0) next.y0 = scr[i].sy;
-                if (scr[i].sy > next.y1) next.y1 = scr[i].sy;
-            }
-            if (next.x0 < 0) next.x0 = 0;
-            if (next.y0 < 0) next.y0 = 0;
-            if (next.x1 >= (int)SCR_W) next.x1 = (int)SCR_W - 1;
-            if (next.y1 >= (int)SCR_H) next.y1 = (int)SCR_H - 1;
-            next.x0 &= ~1;
-            next.x1 |= 1;
-            if (next.x1 >= (int)SCR_W) next.x1 = (int)SCR_W - 1;
-            dirty[back] = next;
-        }
-        for (k = 0; k < nvis; k++) {
-            const int *q = cube_faces[sort[k].idx];
-            pt2 p0 = scr[q[0]], p1 = scr[q[1]],
-                p2 = scr[q[2]], p3 = scr[q[3]];
-            u16 col = face_color[sort[k].idx];
-            tri_fill(base, p0, p1, p2, col);
-            tri_fill(base, p0, p2, p3, col);
-        }
-
-        /* 6. Flip during blanking. */
-        wait_frame();
-        king_set_bat_cg_addr(KING_BG0, 0, base >> 10);
-        king_set_bat_cg_addr(KING_BG0SUB, 0, base >> 10);
         g_rendered_frames++;
-        back ^= 1u;
-
-next_frame: ;
     }
 }
 #endif /* HOST_TEST */

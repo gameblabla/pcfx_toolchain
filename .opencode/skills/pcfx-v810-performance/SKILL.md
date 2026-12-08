@@ -1,6 +1,6 @@
 ---
 name: pcfx-v810-performance
-description: Optimizing V810 code on PC-FX - instruction cycle costs, the 1 KB direct-mapped icache, the 2 KiB DRAM page penalty, load-use and flag-use stalls, fixed-point math, and the catalogue of optimizations measured to work or fail in this workspace. Read this BEFORE any performance work, and when writing hot loops, hand assembly, or choosing types.
+description: Optimizing V810 code on PC-FX - instruction cycle costs, the 1 KB direct-mapped icache, the 2 KiB DRAM page penalty, real-hardware KING KRAM write backpressure, load-use and flag-use stalls, fixed-point math, and the catalogue of optimizations measured to work or fail in this workspace. Read this BEFORE any performance work, and when writing hot loops, hand assembly, or choosing types.
 ---
 
 # V810 performance
@@ -9,9 +9,11 @@ Read this **before** optimizing anything. It contains measured results — inclu
 failures — from raycaster, textured-scene, character, and Doom workloads. Re-running a
 known failure is the most common waste of effort here.
 
-**Caveat: the cycle numbers are the emulator's model.** They match the V810 manual where
-it exists, but silicon is untested. Optimizations that *remove instructions or memory
-traffic* are safe everywhere; ones tuned to a ±1-cycle detail are emulator-tuned.
+**Caveat: the opcode cycle numbers below are the emulator's CPU model.** They describe
+the cost charged by the profiler, not the complete retail-hardware cost of every device
+access. In particular, KING can hold the CPU while a KRAM write drains; see §2.1.
+Optimizations tuned to a ±1-cycle CPU-model detail are emulator-tuned until measured on
+hardware.
 
 ## 1. The machine
 
@@ -48,9 +50,85 @@ real FPGA hardware. Register-register data dependencies do **not** stall; don't 
 **Load-use:** cluster loads back-to-back (2 cycles each instead of 3), and a load right
 after a `mul`/`div` is free of penalty.
 
+### 2.1 Retail-hardware KING KRAM write backpressure
+
+The V810 instruction cost for `out.h` is not the full cost of a write to KING's KRAM
+data register. A standalone probe on a retail console measured cached, dense 16-bit
+`out.h` streams to KRAM banks A and B, with display work idle, at **530–533 ns/write**
+(about **11.4 V810 clocks** at 21.477 MHz). It used 4,096, 16,384 and 30,720 writes,
+three trials per count, a NOP-paired timer baseline, and checked the written words and
+guard words. The timed kernels were from build `7C1038B50E`; the supplied prompt-only
+rebuild has the same timed kernels but was not itself rerun on the console. See
+`findings/king_write_test_20261014/README.md` and
+`findings/king_write_test_20261014/probes/king_write.c` for the protocol; the summary
+and broader timing notes are in `findings/hardware_results.txt`.
+
+| Target/workload | Dense | Spaced result | Scope |
+|---|---:|---:|---|
+| KRAM bank A, idle | 530–533 ns/write | 344–346 ns/write with 4 NOPs | Direct probe; spaced value excludes the spacer cycles |
+| KRAM bank B, idle | 531–532 ns/write | Not measured | Direct probe |
+| VCE R00 | 199–204 ns/write | 89–97 ns/write with 8 NOPs | Separate hardware note; its protocol is not in the supplied KING probe |
+
+Do not compare the VCE row as though it were a KRAM timing result or treat its NOP
+spacing as a throughput gain; port and device behavior differ, and the spacer-cycle
+accounting for that separate note is not supplied.
+
+The observed behavior is consistent with a one-word KING input latch: a write is posted
+while the CPU continues, but a following write waits if that word has not drained. The
+probe did not capture the READY edge, so treat that latch timing as an interpretation of
+the measured service cost, not an exact signal trace.
+
+The same probe put four explicit NOPs between writes to bank A and reported a corrected
+`out.h` service cost of **344–346 ns/write** (about **7.4 clocks**, excluding those four
+NOPs). This is evidence that spacing lets KING drain a pending word before the next
+write blocks the CPU. It is **not** a throughput win from adding NOPs: the four NOPs
+still take four CPU clocks each iteration. Schedule useful independent arithmetic,
+address generation, or loads in that interval instead, and measure the complete loop on
+the target. The spaced bank-B case was not measured. A separate note estimates KRAM
+reads at 4–6 clocks, but the supplied probe directly measures writes only; treat that
+read estimate as preliminary.
+
+At the dense measured rate, merely clearing a 30,720-word 256×240 8bpp page costs about
+**16.3–16.4 ms** of per-word service time, before loop/setup work. That is nearly a
+60 Hz field. Minimize KRAM output words, avoid full-page clears, and use work between
+stores where the data dependencies allow it.
+
+There is an unresolved model discrepancy. `vendor/pcfxemu/mednafen/pcfx/king.c` models
+a write-latch interval of about 16 V810 clocks for dense back-to-back writes, plus a
+separate display-microprogram contention estimate. The direct idle-bank probe above
+measured about 11.4 clocks for its dense stream. Do not present the emulator's 16-clock
+setting as a direct measurement from this probe, or silently apply the probe's rate to
+display-contended writes. A note also reports `3dtankdemo` at 18–19 fps on hardware vs
+about 60 in Mednafen; its setup is not documented well enough to use as a general
+benchmark, and the notes do not isolate KRAM writes as the cause of that gap. It is a
+reason to measure KRAM-output-heavy renderers on hardware rather than trust emulator
+frame rate alone.
+
+#### Writes while the display fetches (console lab, FE_game)
+
+The idle-bank figure above is the best case. A KRAM write waits while the BGs fetch
+from **its bank** (word address bit 17; the other bank is unaffected). FE_game's KRAM lab
+disc (`make -C pcfx lab`, photographed on a console, `hw_results/`) measured a word
+written in the active display at:
+
+| Layout of the bank written | ns a word (console) | pcfxemu model |
+|---|---:|---:|
+| 64K BG1 (all 8 fetch slots of the bank) | **2289** | ~1560 |
+| 256-colour BG1 (4 of 8 slots) | **698** | ~600 |
+| Vertical blank | **566** | ~376 |
+
+StarSoldier3D's DIAG7 photos (0/1/2/4/8 busy slots: 567/599/698/715/2545 ns; these photos
+read ~1.5x slow overall) agree on the shape: **half the slots cost almost nothing, all
+eight is what hurts**. Consequences: write a picture into a bank no BG reads (show the
+other one meanwhile), upload in blanking, and draw straight into KRAM only under a
+≤4-slot layout ([pcfx-3d-rasterizer] §0). Setting the KRAM write address (reg 0x0D)
+while the beam reads that bank spoiled KING's fetch for the rest of the line on a console
+(emulator: nothing), and KING fetches picture row 0 on line 21 — keep KRAM writes and
+address sets off lines 20–21 (FE_game fixes; not yet confirmed on hardware).
+
 **Scale check:** 1 ms ≈ 21,500 cycles. Saving one cycle per wall column (~600–900/frame)
-is ~0.04 ms/frame — **invisible**. Only per-pixel work (10–25k pixels/frame) and
-per-call overhead on 1000+ calls/frame move the needle.
+is ~0.04 ms/frame — **invisible**. Only per-pixel work (10–25k pixels/frame), KRAM
+output traffic on hardware, and per-call overhead on 1000+ calls/frame move the needle.
 
 ## 3. The 1 KB icache is the dominant lever
 
@@ -74,7 +152,7 @@ cycles/pixel) when the texture and colormap live in different pages. The fix tha
 **batch 4 pixels** — four texel addresses, four clustered `ld.b`, four colormap addresses,
 four clustered `ld.h` — giving **2 page changes per 4 pixels instead of 8**. Measured:
 doom-pcfx planes 20.1 → 16.5 ms/frame, whole frame 65.2 → 61.4 ms, byte-identical output.
-**GCC will not do this for you.**
+**The compiler will not do this for you.**
 
 A detailed software-3D profile measured DRAM page penalties at **24.96% of all field
 cycles** — larger than its icache miss cost. If you are slow and don't know why, check
@@ -87,29 +165,61 @@ refill also steals the open data page.
 
 - **Types**: `ld.b`/`ld.h` **sign-extend**; `unsigned char`/`unsigned short` reads cost an
   extra `andi`. Use `int32_t`/`uint32_t` locals in hot loops and pre-widen tables.
-- **No 64-bit, no float.** GCC 4.9.4 does *not* emit the widening `mul` for `(int64)a*b` —
-  it calls `__muldi3`. Write `FixedMul` as inline asm using `mul` + `r30` (**clobber r30**),
-  and `FixedDiv` on two hardware `divu`. Each 64-bit or float helper drags ~1 KB of libgcc
-  into your 2 MB image. A complete renderer conversion to 32-bit arithmetic was made for
-  this reason.
-- **Globals cost `movhi`+`ld`**, and the load pays the +2 penalty. GCC hoists them into
+- **No 64-bit division, no `double`, no `float` in hot code.** Current clang emits the
+  widening `mul` + `r30` for `(int64_t)a*b` and `>> 32` of it (the old GCC called
+  `__muldi3`; code written for it uses an inline-asm `mul_hi`, still correct). 64-bit
+  division and `double` still become runtime helpers that drag code into the image; the
+  FPU (`float`) is slow ([pcfx-fixed-point] §1). Check `llvm-objdump` of hot functions.
+- **Globals cost `movhi`+`ld`** (unless within the small-data window, `-mllvm
+  -v810-sda-threshold`), and the load pays the +2 penalty. The compiler hoists them into
   registers until register pressure runs out.
 - **Big `static`/`.bss` arrays are dangerous** — the linker can place them across the
   `__gp` window where libc globals live, corrupting them (a real hang). Big buffers go on
   the heap.
-- **Inline tiny hot helpers.** GCC 4.9.4 at -O2 left one-instruction KRAM primitives out of
-  line — a `jal` around a single `out.h`. Audit with `v810-nm ELF`; fix with
-  `__attribute__((always_inline))`.
-- **Mixed optimization levels work**: file-level `-Os` with `#pragma GCC optimize("Ofast")`
-  islands around pixel loops beat whole-file `-O2` (which loses icache fit).
+- **Inline tiny hot helpers.** A compiler may leave one-instruction KRAM primitives out
+  of line — a `jal` around a single `out.h` (seen with the old GCC at -O2). Audit with
+  `llvm-objdump -d`; fix with `static inline __attribute__((always_inline))`.
+- **For retail hardware, schedule useful independent work between KRAM `out.h` stores.**
+  The emulator's consecutive-OUT penalty is only the CPU-model part of the cost. Do not
+  insert literal NOPs as a speedup; they can expose the same interval without doing
+  useful work. Preserve clustered DRAM loads and verify the complete output loop on the
+  target ([pcfx-king-framebuffer] §5).
+- **Mixed optimization levels work**: compile cold files with `-Os` and hot files with `-O2`
+  (per-file flags; clang ignores GCC's `#pragma GCC optimize`). Measured with the old GCC:
+  `-Os` plus `-O2` islands beat whole-file `-O2` (which lost icache fit).
 - Keep hot branch targets 4-byte aligned. Bottom-tested `do/while` loops are slightly cheaper.
 
 - **Immediate operands are not all the same width.** `ADD imm5,reg` is signed -16..15;
   GNU `as` may silently truncate a larger constant. `add 24,r20` became `add -8,r20`
   and corrupted a production face walker. Use `ADDI imm16,src,dst` for larger constants,
   disassemble the object, and audit source immediates.
-- GCC 4.9.4 may synthesize `memcpy` from block-scope compound-literal arrays. Prefer
-  file-scope `static const` lookup tables and always audit the linked symbols.
+- Compilers may synthesize `memcpy` from block-scope compound-literal arrays (seen with
+  the old GCC). Prefer file-scope `static const` lookup tables and audit the linked symbols.
+- **clang (V810 LLVM) turns zero-fill and copy loops into `memset`/`memcpy` calls**, and
+  libgamefx's `memset` stores a byte at a time. FE_game's `clear_frame` (16 zero stores →
+  a `memset` call per 32 pixels: 570 → 564 battle fields once inline asm) and the cube
+  template's frame clear (the hottest code of the program until fixed: 3.3 → 2.0 fields a
+  pair) both hit it. Keep word stores with an empty `__asm__ volatile ("" : "+r"(p))` in
+  the loop body, or write the loop in asm; audit with
+  `llvm-objdump -d x.elf | grep -E 'jal.*<_mem'`.
+- **`cmp`'s immediate is 5 bits, signed: `cmp 16, r` assembles as `cmp -16, r` without a
+  warning** (FE_game). Same trap as `add imm5` above; use a register or `movea` first.
+- **A conditional branch reaches ±256 bytes.** A farther target is silently rewritten by
+  the assembler as a branch round a `jr` — taken in the common case. Keep rare paths in
+  stubs within reach, or put the common path on the fall-through.
+- **`div` leaves its remainder in r30** (as `mul` leaves its high word): a value hand-
+  scheduled into r30 above a `div` is lost. `mul` gives the full signed 64-bit product
+  (high word in r30), so `(int64_t)a * b >> 35` is one `mul`, not three (FE_game's floor:
+  12 → 8 multiplies a row).
+- **A taken branch costs 3, a not-taken 1.** A clamp written `cmp; bcc skip; mov` is
+  taken nearly every time; move the rare instruction out of line so the common path
+  falls through (FE_game 508 → 501 fields over the passes).
+- **Flag-neutral instructions** that can fill a compare–branch slot: loads, stores,
+  `mov`, `movea`, `movhi`, `out`. `add`, `addi`, `or`, `shl` … all write flags. Store a
+  clamped value in the clamp test's slot (the rare path stores again).
+- clang may spread loads the source wrote grouped; `__asm__ __volatile__("" ::: "memory")`
+  between groups keeps one DRAM page's loads together (FE_game `PFXR_ORDER`). Locals
+  read after it must already be in registers.
 
 ## 6. Measured catalogue
 
@@ -131,6 +241,14 @@ refill also steals the open data page.
 | Raycaster: split wall casting, single ray-cast state block | 37.6 → 60 fps |
 | Textured 3D scene: quad-pixel sampler batching stores | 8.6 → 10.1 fps |
 | Character: exact 128-pose native output stream | 3.017 → **30.117 FPS**; DRAM 46,447 → 23,996 cyc/field; i-cache 4,502 → 132 misses/field |
+| FE_game 16bpp renderer: near to far + coverage mask, one 480-row frame, asm row fillers, row extents (character, 480i pairs) | 9.2 → **6.6 fields a picture** (body view) |
+| FE_game battle: triangle setup passes in V810 asm, every triangle value in registers | 766 → 676 fields (−12%) |
+| FE_game battle: whole 2026-11-28..30 rounds (upload overlap, flag stalls, asm passes, tables, icache layouts) | 1089 → **487 fields** for 48 pictures |
+| FE_game: icache layout trained on fetch traces (per-function offset mod 1 KB) | battle 895 → 824, map 917 → 843, cutscene 882 → 816 |
+| FE_game: vertex divide from an exact 28 KB reciprocal table | 542 → 534 |
+| FE_game map: unchanged rows not uploaded (per-row Fletcher sums) | 31.6 → 18 fields a picture |
+| FE_game map: tactics BG1 in 256 colours (4 fetch slots) instead of 64K | 814 → 721 fields |
+| Cube template: frame clear kept as word stores, not a clang `memset` call | 3.3 → 2.0 fields a pair |
 
 ### Failed — do not retry without new information
 
@@ -146,6 +264,12 @@ refill also steals the open data page.
 | Per-call `itu_ticks()` in hot loops | it's an I/O read; distorts what it measures |
 | Coarser light quantization | +0.6 fps but visibly worse — rejected on quality |
 | Out-of-range `ADD imm5` face stride | appeared faster, but `add 24` encoded as −8 and corrupted geometry |
+| FE_game: two pixels per iteration to halve DRAM page changes | slower: spills and misses ate the gain |
+| FE_game: a tick/upload call from every triangle pass | doubled icache misses; lost more than the writes saved |
+| FE_game: setup chunks of 32 or 16 triangles (fresher hidden-triangle mask) | 715 / 727 vs 676 with 64 |
+| FE_game: the bone dot products' multiply-saving identity in C | fewer products, but unrolled code outgrew 1 KB (misses 37 → 118 a field): no gain; the same in asm gained (515 → 509) |
+| FE_game: drawing a 64K picture straight into KRAM (Doom's way) | 3.6x a RAM store per pixel under a 64K BG + rotated floor (both banks fetched) |
+| FE_game: a retrained icache layout accepted unseen | can be ~1% slower than the old one: bench both |
 
 ### Open leads
 
@@ -163,8 +287,9 @@ refill also steals the open data page.
 
 1. **Profile first** — `PROFILE=1` build, `v810_prof_symbols.py --sort cycles|misses`.
    See [pcfx-emulator-testing].
-2. **Attack the biggest structural cost**, usually pixel count, DRAM pages, or icache —
-   not individual instructions.
+2. **Attack the biggest structural cost**, usually pixel count, DRAM pages, or icache in
+   the emulator profile; for retail hardware, also measure and budget KING output traffic
+   (§2.1) — not individual instructions.
 3. **A/B with `make clean` between builds**, same input, compare counter deltas.
 4. **Reject anything inside ±3%** as noise.
 5. **Gate on correctness**: freeze the game state and compare native buffers. For a

@@ -45,7 +45,7 @@ Use this order for color conversion, quantization, and pixel packing:
    it on the V810.
 
 “Runtime” here means conversion during active game execution; one-time conversion during
-asset loading is the separate second choice above. The V810 has no FPU, and palette
+asset loading is the separate second choice above. The V810's FPU is too slow for per-pixel work, and palette
 conversion/search already caused measured frame-time and freeze costs in local projects.
 Keep palette writes themselves in vertical blanking even when the palette was prepared
 offline or at load time; see [pcfx-yuv-palette] and [pcfx-frame-timing].

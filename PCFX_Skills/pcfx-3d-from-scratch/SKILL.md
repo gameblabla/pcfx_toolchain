@@ -14,9 +14,10 @@ the budget; [pcfx-3d-pipeline] has a verified working cube you should copy rathe
 retype; [pcfx-3d-rasterizer] is the inner loop; [pcfx-v810-profiling] is how you find
 out whether any of it was worth it.
 
-**Never start from a blank file.** Copy `pcfx-3d-pipeline/template/` (rotating cube,
-measured 60 fps) or the nearest `vendor/libpcfx/examples/` program, get it booting, and mutate
-it toward your scene. Every from-blank attempt in this workspace lost a day to a boot
+**Never start from a blank file.** Copy `pcfx-3d-pipeline/template/` (rotating cube in
+the FE_game shape: 16bpp RAM work frame, row-extent uploads, per-field KING IRQ; measured
+60 fps at 240p and 30 matched pairs/s at 480i) or the nearest `vendor/libpcfx/examples/`
+program, get it booting, and mutate it toward your scene. Every from-blank attempt in this workspace lost a day to a boot
 failure that the template does not have.
 
 ---
@@ -59,7 +60,7 @@ depth, or the mesh counts move. This is how a generic project gets the guarantee
   design **only when the user agreed to the lower logical raster**.
 - Decimating the mesh, dropping small faces, or shrinking the viewport are scene
   changes. Propose them; do not perform them silently.
-- No `float`/`double` anywhere ([pcfx-fixed-point]). There is no FPU.
+- No `float`/`double` in the renderer or any per-frame code ([pcfx-fixed-point]): the FPU is slow, `double` is soft-float.
 
 ---
 
@@ -72,6 +73,7 @@ Pick from measured reality ([pcfx-software-3d] has the table), not from ambition
 | Corridor/maze, axis-aligned walls | Raycaster, column drawer | **60** | [pcfx-3d-rasterizer] §5 |
 | Static level, precomputed visibility | BSP + span drawer | 15–20 | [pcfx-3d-rasterizer] |
 | Few hundred flat-shaded triangles | Painter's triangle raster | 30–60 | [pcfx-3d-pipeline] |
+| ~1000-triangle textured, lit character, 16bpp 480i | Near-to-far mask raster, RAM frame, matched pairs | ~9 pairs/s | [pcfx-3d-rasterizer] §8 |
 | Textured world + a model | Affine texture spans | ~10 | [pcfx-3d-rasterizer] §2 |
 | One 5–15k-face textured mesh | Full-mesh painter | 2–4 | [pcfx-character-8bpp] |
 | Free 6-DOF polygon engine | Clip + transform per frame | ~2 | [pcfx-software-3d] |
@@ -139,7 +141,7 @@ typedef int32_t fx;                         /* Q16.16 */
 #define FX_ONE   (1 << FX_SHIFT)
 
 /* V810 `mul` puts the low 32 bits in the destination and the HIGH 32 bits in
- * r30. GCC 4.9.4 will not emit this from (int64)a*b — it calls __muldi3.
+ * r30. Current clang emits exactly this for (int64_t)a*b >> 32 (the old GCC called __muldi3).
  * The "=&r" early-clobber matters: without it `hi` can alias input `b`. */
 static inline fx fx_mul(fx a, fx b)
 {
@@ -240,8 +242,13 @@ cannot, it is enough to reject faces whose projected bounds leave the raster, an
 clamp spans to `[0, SCENE_W)` and `[0, SCENE_H)`. Use unsigned compares for the double
 bound: `if ((unsigned)y >= SCENE_H) skip;`.
 
-**Presentation.** Two KRAM pages, flipped every rendered frame. The BG0 CG-base register
-is an **8-bit field in 1024-word units** and the sub-layer must track it:
+**Presentation.** Decide first whether pixels go straight into KRAM (8bpp, a BG on at most
+4 of its bank's 8 fetch slots) or into a RAM work frame that is uploaded
+([pcfx-3d-rasterizer] §0). For a RAM frame (16bpp, 480i, or a busy layout), copy the
+template's structure: pictures in the KRAM bank nothing fetches, row-extent uploads, and
+a KING raster IRQ in vertical blank that sets the microprogram and CG address for each
+field ([pcfx-3d-pipeline] §2–§3). Either way, the CG-base register is an **8-bit field in
+1024-word units** and the sub-layer must track it:
 
 ```c
 king_set_bat_cg_addr(KING_BG0,    0, base >> 10);
@@ -249,8 +256,8 @@ king_set_bat_cg_addr(KING_BG0SUB, 0, base >> 10);
 ```
 
 Writing a raw word address here truncates to 0 and the flip silently never happens —
-the second classic black-screen bug. Start rendering into page 1; page 0 is displayed
-first. Details and the KRAM burst-write idiom: [pcfx-king-framebuffer].
+the second classic black-screen bug. Start rendering into the buffer that is not shown.
+Details and the KRAM burst-write idiom: [pcfx-king-framebuffer].
 
 ---
 
@@ -309,13 +316,13 @@ assert grep("#define SCENE_W 256", src)          # requested raster preserved
 assert grep("#define SCENE_H 240", src)
 assert vertex_count == manifest["vertices"]      # asset not decimated
 assert face_count   == manifest["faces"]
-assert not grep(r"\b(float|double)\b", src)      # no FPU
+assert not grep(r"\b(float|double)\b", src)      # hot renderer source: no float
 assert make_default("SCENE_MIN_TRIANGLE_AREA2") == "0"
 forbidden = ["RENDER_SCALE_SHIFT", "expand_raster_2x"]   # silent downscales
 assert not any(grep(f, src) for f in forbidden)
 ```
 
-A source grep is necessary but not sufficient: GCC can synthesize libcalls (`__muldi3`,
+A source grep is necessary but not sufficient: the compiler can synthesize libcalls (`memset`,
 `__divsi3`, soft-float, block copies) that no grep sees. For a strict runtime, audit the
 final map and ELF symbols — [pcfx-freestanding-runtime] has the procedure.
 

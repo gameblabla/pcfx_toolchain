@@ -147,6 +147,39 @@ profile when:
 
 No amount of hill-climbing fixes drawing too many pixels.
 
+## 5b. Beyond knobs: an icache layout trained on traces, and benchmark builds
+
+Searching offsets by hand stops scaling once a program has dozens of hot functions.
+FE_game (and StarSoldier3D, where the tool comes from) **trains a whole-program layout**.
+The same tools are in this toolkit as **`tools/icache/`** (`make icache` in any project
+that links through `scripts/pcfx-rules.mk`; read `tools/icache/README.md`):
+
+1. A pcfxemu copy patched to log every instruction fetch runs the benchmark disc
+   (`tools/icache/mktrace.sh`, `pcfxemu_trace.patch`) at several trace points.
+2. `layout.py` + `layout_opt.c` simulate the 1 KB direct-mapped cache exactly on the
+   traces (matching the emulator's own miss count to the miss), choose an offset modulo
+   1 KB for every hot function, and write a linker-script fragment that fills the gaps
+   with cold functions (`icache.ld`; FE_game's `ld/layout_PROG.ld`).
+3. FE_game results: simulated misses −45…−54%; battle 895 → 824 fields, map 917 → 843,
+   cutscene 882 → 816 for 48 pictures (8%).
+
+Rules learned with it: **retrain after changing hot code** (a stale fragment still links
+but loses part of its gain; changed shared asm can even overflow through a stale
+layout — move it aside, retrain with it absent); **bench a retrained layout against the
+committed one before keeping it** (two retrains can differ by ~1%; one came out 598 vs
+the old 591 and was rejected); place interrupt handlers that run on every line (a per-line
+floor IRQ) deliberately — their position against the renderer's passes moved FE_game's
+battle by up to 4% either way.
+
+**Benchmark builds that make A/B exact.** `-DBATTLE_BENCH` / `-DMAP_BENCH` builds drive the
+animation and camera from the **picture count**, not the clock, and stop after 48
+pictures holding the scene: two builds draw the same sequence, so "fields for 48
+pictures" compares them to the field, and a screenshot at a fixed later field compares
+their pictures. A `-DBENCH_HASH` sum of every picture's frame must stay equal across a
+speed change. Profile only the fields the 48 pictures take: profiling the held scene
+afterwards counts the idle loop. The cube template's `make bench` is the minimal form:
+the program's own picture and field counters logged per field with `--ram-csv`.
+
 ## 6. Recording the outcome
 
 After every search, append to the catalogue in [pcfx-v810-performance] — **both**
