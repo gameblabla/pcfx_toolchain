@@ -15,21 +15,22 @@ Taught by: pcfx-3d-pipeline S4.2-S4.3, pcfx-3d-from-scratch S6 gate 1.
 import sys, pathlib
 
 GOOD = """static const int cube_faces[6][4] = {
-    { 4, 7, 6, 5 },   /* +z (front)   */
-    { 0, 1, 2, 3 },   /* -z (back)    */
-    { 0, 3, 7, 4 },   /* -x (left)    */
-    { 1, 5, 6, 2 },   /* +x (right)   */
-    { 3, 2, 6, 7 },   /* +y (top)     */
-    { 0, 4, 5, 1 },   /* -y (bottom)  */
+    { 4, 5, 6, 7 },   /* +z */
+    { 0, 3, 2, 1 },   /* -z */
+    { 0, 4, 7, 3 },   /* -x */
+    { 1, 2, 6, 5 },   /* +x */
+    { 3, 7, 6, 2 },   /* +y */
+    { 0, 1, 5, 4 },   /* -y */
 };"""
 
+# +z, +x and +y reversed (the same vertices, the other way round)
 BAD = """static const int cube_faces[6][4] = {
-    { 5, 6, 7, 4 },   /* +z (front)   */
-    { 0, 1, 2, 3 },   /* -z (back)    */
-    { 0, 3, 7, 4 },   /* -x (left)    */
-    { 2, 6, 5, 1 },   /* +x (right)   */
-    { 7, 6, 2, 3 },   /* +y (top)     */
-    { 0, 4, 5, 1 },   /* -y (bottom)  */
+    { 7, 6, 5, 4 },   /* +z */
+    { 0, 3, 2, 1 },   /* -z */
+    { 0, 4, 7, 3 },   /* -x */
+    { 5, 6, 2, 1 },   /* +x */
+    { 2, 6, 7, 3 },   /* +y */
+    { 0, 1, 5, 4 },   /* -y */
 };"""
 
 p = pathlib.Path(sys.argv[1]) / "src" / "cube3d.c"

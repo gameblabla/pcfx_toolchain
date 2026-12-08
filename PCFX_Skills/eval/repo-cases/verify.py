@@ -6,7 +6,7 @@ Deliberately dumb and mechanical, so a model cannot argue with the result:
   - the program must draw a cube: a screenshot past BIOS boot must contain a
     non-background pixel count inside the reference band
   - with --flip, screenshots at an odd and an even frame count must BOTH draw,
-    which is what a broken page flip fails
+    which is what a broken flip (a field showing an empty picture) fails
 
   verify.py <workdir> [--flip] [--json]
 
@@ -15,9 +15,9 @@ Exit status 0 = pass. Everything it prints is something a command produced.
 import argparse, json, os, subprocess, sys
 from pathlib import Path
 
-# Reference: the unmodified template draws 15,680 cube pixels of rgb(32,32,32)
-# on black at 1800 frames. Accept a wide band -- the cube's orientation depends
-# on where in its rotation the run happens to stop.
+# Reference: the unmodified template (16bpp, 256x480 interlaced screenshot)
+# draws 22,304 lit-face pixels on black at 1800 frames. Accept a wide band --
+# the cube's orientation depends on where in its rotation the run stops.
 MIN_DRAWN = 3000
 MAX_DRAWN = 40000
 

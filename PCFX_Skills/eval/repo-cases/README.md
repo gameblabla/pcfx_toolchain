@@ -52,7 +52,7 @@ listening at the default `http://127.0.0.1:8080`.
 |---|---|
 | build | `make cd` exits 0 — checked as an exit status, never as the last line of a pipe |
 | screen | a screenshot at 1800 frames (past the ~1200-frame BIOS boot) has 3,000–40,000 non-black pixels |
-| `--flip` | the same holds at 1801 frames, which a broken page flip fails |
+| `--flip` | the same holds at 1801 frames, which a broken picture flip fails |
 | `--hosttest` | `make hosttest` prints `PASS (` |
 
 Per-case flags live in `cases/<id>/flags`, one per line.

@@ -1,0 +1,102 @@
+diff --git a/pcfx/src/maprend.c b/pcfx/src/maprend.c
+index 04f98b4..814315d 100644
+--- a/pcfx/src/maprend.c
++++ b/pcfx/src/maprend.c
+@@ -42,6 +42,12 @@ static const int32_t ZOOM_D[MR_ZOOMS] = { 1505, 1955, 2560 };        /* Q8 tiles
+ static inline int imin(int a, int b) { return a < b ? a : b; }
+ static inline int imax(int a, int b) { return a > b ? a : b; }
+ static inline int32_t mul14(int32_t a, int32_t b) { return (a * b) >> 14; }
++/* n / d for the d of k (div_magic): the V810's mul gives the high word, ~half the clocks of its div */
++static inline int32_t div_by(int32_t n, MrDiv k) {
++    int32_t q = (int32_t)(((int64_t)k.m * n) >> 32);
++    if (k.m < 0) q += n;
++    return (q >> k.s) + (int32_t)((uint32_t)n >> 31);
++}
+ static inline int ceil8(int32_t v) { return (int)((v + 127) >> 8); }                /* the first pixel whose centre is at or past v (Q8) */
+ 
+ /* a ground point in view space: x to the right, z forward (Q8) */
+@@ -56,6 +62,21 @@ static inline int32_t scr_y(const MrCam *c, int32_t h, int32_t vz) { return c->h
+ /* how far below the horizon (Q8 rows) a row must be to see floor no farther than MR_FAR */
+ static int32_t far_below(const MrCam *c) { return (c->h * (c->fy * 256)) / MR_FAR + 1; }
+ #ifndef MR8
++static MrDiv div_magic(int32_t d) {
++    const uint32_t two31 = 0x80000000u, ad = (uint32_t)d, anc = two31 - 1u - two31 % ad;
++    uint32_t q1 = two31 / anc, r1 = two31 - q1 * anc, q2 = two31 / ad, r2 = two31 - q2 * ad, delta;
++    int p = 31;
++    MrDiv k;
++    do {
++        p++;
++        q1 *= 2u; r1 *= 2u; if (r1 >= anc) { q1++; r1 -= anc; }
++        q2 *= 2u; r2 *= 2u; if (r2 >= ad) { q2++; r2 -= ad; }
++        delta = ad - r2;
++    } while (q1 < delta || (q1 == delta && r1 == 0));
++    k.m = (int32_t)(q2 + 1u); k.s = p - 32;
++    return k;
++}
++static void cam_divs(MrCam *c) { c->dfx = div_magic(c->fx); c->d2fx = div_magic(2 * c->fx); c->dfy = div_magic(c->fy); }
+ void mr_camera(MrCam *c, int32_t tx, int32_t tz, int yaw, int zoom) {
+     const int s = pfxr_sin(yaw & 1023), co = pfxr_cos(yaw & 1023);
+     if (zoom < 0) zoom = 0;
+@@ -67,6 +88,7 @@ void mr_camera(MrCam *c, int32_t tx, int32_t tz, int yaw, int zoom) {
+     c->cx = tx - mul14(c->fx_, c->d); c->cz = tz - mul14(c->fz_, c->d);
+     c->hy = 120 * 256 - (int32_t)((FY * c->h * 256) / c->d);                         /* the point looked at appears on the middle row */
+     c->fx = FX; c->fy = FY; c->near_ = NEAR; c->free_ = 0;
++    cam_divs(c);
+ }
+ 
+ static uint32_t isqrt32(uint32_t v) {
+@@ -116,6 +138,7 @@ void mr_look(MrCam *c, int32_t ex, int32_t ey, int32_t ez, int32_t tx, int32_t t
+     if (c->fx < 64) c->fx = 64;
+     c->hy = 120 * 256 - (c->fy * rise * 256) / d;
+     c->near_ = CUT_NEAR; c->free_ = 1;
++    cam_divs(c);
+ }
+ 
+ int mr_project(const MrCam *c, int32_t x, int32_t z, int32_t h, int *sx, int *sy) {
+@@ -142,7 +165,7 @@ int mr_floor_row(const MrCam *c, int row, int32_t *x, int32_t *z, int32_t *dx16,
+     int32_t dist, sx, sz;
+     if (below < far_below(c)) { *x = *z = *dx16 = *dz16 = 0; return 0; }
+     dist = (c->h * (c->fy * 256)) / below;
+-    sx = (c->rx_ * dist) / c->fx; sz = (c->rz_ * dist) / c->fx;                      /* Q14 * Q8 per column */
++    sx = div_by(c->rx_ * dist, c->dfx); sz = div_by(c->rz_ * dist, c->dfx);                     /* Q14 * Q8 per column */
+     *dx16 = sx >> 6; *dz16 = sz >> 6;
+     *x = c->cx + mul14(c->fx_, dist) - (int32_t)(((int64_t)sx * 255) >> 15);
+     *z = c->cz + mul14(c->fz_, dist) - (int32_t)(((int64_t)sz * 255) >> 15);
+@@ -225,7 +248,7 @@ static void wall(MrState *s, Px *fb, const MrCam *c, int32_t ax, int32_t az, int
+         bot = imin(ceil8(c->hy + (int32_t)(((int64_t)kb * iz) >> 20)), cl);
+         if (top < bot) {
+             const int32_t z = (1 << 28) / iz;
+-            const int32_t dv = (z * (MR_TEX * 256)) / c->fy;                         /* texels per row, Q16 */
++            const int32_t dv = div_by(z * (MR_TEX * 256), c->dfy);                        /* texels per row, Q16 */
+             const Px *col = tex + ((((uz << 4) / (iz >> 8 ? iz >> 8 : 1)) >> 8) & (MR_TEX - 1));   /* u = (u / z) / (1 / z), Q8 */
+             int32_t v = (int32_t)(((int64_t)(top * 256 + 128 - yt) * dv) >> 8);
+             Px *p = fb + top * MR_W + XO(x);
+@@ -259,7 +282,7 @@ void DRAW_FN(mr_span_row)(MrState *s, const MrCam *c, int lv, int y);      /* (n
+ NOINLINE void span_row(MrState *s, const MrCam *c, int lv, int y) {
+     const int32_t below = (y * 256 + 128) - c->hy > 64 ? (y * 256 + 128) - c->hy : 64;
+     const int32_t dist = ((c->h - s->level_h[lv]) * (c->fy * 256)) / below;
+-    const int32_t du = (c->rx_ * dist) / (2 * c->fx), dv = (c->rz_ * dist) / (2 * c->fx);       /* texels (32 a tile) per column, Q16 */
++    const int32_t du = div_by(c->rx_ * dist, c->d2fx), dv = div_by(c->rz_ * dist, c->d2fx);       /* texels (32 a tile) per column, Q16 */
+     s->row[lv][y].du = du; s->row[lv][y].dv = dv;
+     s->row[lv][y].u = (int32_t)((uint32_t)(c->cx + mul14(c->fx_, dist)) << 13) - ((du * 255) >> 1);
+     s->row[lv][y].v = (int32_t)((uint32_t)(c->cz + mul14(c->fz_, dist)) << 13) - ((dv * 255) >> 1);
+diff --git a/pcfx/src/maprend.h b/pcfx/src/maprend.h
+index d1c588f..0adc8a1 100644
+--- a/pcfx/src/maprend.h
++++ b/pcfx/src/maprend.h
+@@ -37,6 +37,7 @@ typedef struct {
+     uint8_t rim8, empty8;                  /* a health bar's rim and its empty part */
+ } MrMap;
+ 
++typedef struct { int32_t m, s; } MrDiv;   /* a division by a constant d >= 2 as a multiply and a shift, exact for every int32 (Hacker's Delight 10-1) */
+ typedef struct {
+     int32_t tx, tz;                        /* the point looked at */
+     int yaw, zoom;
+@@ -47,6 +48,7 @@ typedef struct {
+     int32_t fx, fy;                        /* focal lengths, pixels */
+     int32_t near_;                         /* nothing nearer than this depth, Q8 tiles */
+     int free_;                             /* a scripted camera (mr_look): the horizon may be in the picture */
++    MrDiv dfx, d2fx, dfy;                  /* n / fx, n / (2 fx), n / fy as a multiply (the renderer's per-row and per-column divisions) */
+ } MrCam;
+ /* the scripted camera's focal lengths at the point looked at: a 40 degree field of 240 rows, the 256 wide mode's pixels being 5:4 */
+ #define MR_CUT_FX 264

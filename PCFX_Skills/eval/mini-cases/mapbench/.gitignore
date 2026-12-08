@@ -1,0 +1,8 @@
+build/
+out/
+*.bin
+*.cue
+*.elf
+*.map
+lbas.h
+.opencode/
