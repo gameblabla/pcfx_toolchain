@@ -1,15 +1,18 @@
 # PC-FX homebrew toolkit
 
 This is a self-contained working bundle for making NEC PC-FX/V810 homebrew: compiler
-source, `libpcfx`, CD tools, a headless emulator, a large-game asset pipeline, working
+source, `libgamefx` (and `libpcfx` for Doom), CD tools, a headless emulator, a large-game asset pipeline, working
 examples, and the local PC-FX skill bundle for AI-assisted development.
 
-The source dependencies are pinned as submodules:
+The C compiler is V810 LLVM ([v810-llvm-pcfx](https://github.com/gameblabla/v810-llvm-pcfx),
+cloned and built by `scripts/build-toolchain.sh --build`; see [Toolchain](#toolchain)).
+The other source dependencies are pinned as submodules:
 
 | Component | Location | Role |
 |---|---|---|
-| V810 GCC | `vendor/v810-gcc` | GCC 4.9.4, binutils, newlib, and build scripts |
-| libpcfx | `vendor/libpcfx` | runtime, linker script, hardware APIs, examples |
+| V810 GCC | `vendor/v810-gcc` | GCC 4.9.4/newlib build scripts, used for the newlib/libgcc sysroot |
+| libgamefx | `vendor/libgamefx` | runtime, linker script, hardware APIs used by the examples (libpcfx fork with fixes) |
+| libpcfx | `vendor/libpcfx` | original SDK and examples; used by Doom PC-FX only |
 | pcfxtools | `vendor/pcfxtools` | original `bincat`, `pcfx-cdlink`, `huobj`, `hulib` |
 | pcfxemu | `vendor/pcfxemu` | `v2` headless emulator and PC-FXGA support |
 | Doom PC-FX | `vendor/doompcfx` | ambitious game/reference implementation |
@@ -20,6 +23,7 @@ The source dependencies are pinned as submodules:
 git submodule update --init --recursive
 ./scripts/doctor.sh
 ./scripts/build-host-tools.sh
+./scripts/build-toolchain.sh --build   # or --link/--copy an existing V810 LLVM install
 ./scripts/build-sdk.sh
 ./scripts/build-headless.sh
 
@@ -53,10 +57,46 @@ override it with `PCFX_HEADLESS=/path/to/pcfx-headless`. A source-tree build may
 exist at `vendor/pcfxemu/pcfx-headless`, but the `toolchain/bin` path is the release
 and script default.
 
-The scripts first honor `V810_GCC` (and accept legacy `V810GCC`), then use the bundled
-default at `$PCFX_TOOLKIT_ROOT/toolchain/v810-gcc`, and finally check `/opt/v810-gcc`.
-You can also change the bundle root with `PCFX_TOOLCHAIN_DIR`. The scripts never
-download a BIOS, and the ignored local `bios/` directory is never committed or packaged.
+The scripts never download a BIOS, and the ignored local `bios/` directory is never
+committed or packaged.
+
+## Toolchain
+
+The compiler is the V810 LLVM from
+[gameblabla/v810-llvm-pcfx](https://github.com/gameblabla/v810-llvm-pcfx): `clang`
+with `--target=v810-unknown-pcfx` and `ld.lld`. The `pcfx` target keeps the v810-gcc
+calling convention and leading-`_` symbol names, so it links against `libgamefx` (built
+with clang by `scripts/build-sdk.sh`) and a small newlib/libgcc sysroot built by
+v810-gcc. Project Makefiles include `scripts/pcfx-rules.mk` (the common build rules every
+example uses; `make icache` trains an instruction-cache layout, see `tools/icache/README.md`),
+which includes `scripts/pcfx-toolchain.mk`, which defines `CC`,
+`AS`, `LD`, `OBJCOPY`, `PCFX_CFLAGS`, `PCFX_LDFLAGS` and `PCFX_LIBS`
+(`-mllvm -v810-sda-threshold=256` replaces GCC's `-msda=256`).
+
+| Path | Contents |
+|---|---|
+| `toolchain/v810-llvm` | LLVM install (`bin/clang`, `bin/ld.lld`, `llvm-*`, `lib/clang`) |
+| `toolchain/v810-sysroot` | newlib headers, `libc.a`/`libm.a`/`libsim.a`, `libgcc.a` |
+| `toolchain/bin/` | `bincat`, `pcfx-cdlink`, `pcfx-headless`, other host tools |
+
+The scripts look for the compiler in `V810_LLVM`, then `toolchain/v810-llvm`, then
+`/opt/v810-llvm`; and for the sysroot in `V810_SYSROOT`, then `toolchain/v810-sysroot`.
+`source scripts/env.sh` exports both. Set `PCFX_TOOLCHAIN_DIR` when `toolchain/` has
+been moved. `scripts/build-toolchain.sh` installs them:
+
+```sh
+./scripts/build-toolchain.sh --build              # clone + build v810-llvm-pcfx (pinned)
+./scripts/build-toolchain.sh --link /path/install # symlink an existing install (no copy)
+./scripts/build-toolchain.sh --copy /path/install # copy only the files PC-FX builds use
+# sysroot: copied from a v810-gcc install (V810_GCC, toolchain/v810-gcc, /opt/v810-gcc),
+# or --sysroot-from PATH, or --sysroot-build (builds vendor/v810-gcc once)
+```
+
+GNU as and LLVM disagree on where a 16-bit immediate relocation points, so the
+sysroot archives are rewritten for `ld.lld` by `tools/v810-gnu-relocs-for-lld.py`
+during installation. Do not link those converted archives with GNU `v810-ld`, and do
+not link other GNU-assembled objects with `ld.lld` without running that tool on them.
+
 
 The copied `PCFX_Skills/` folder is the AI-facing reference. Start with
 `PCFX_Skills/SKILLS.md`, then open the named `SKILL.md` in full. For a local `pi`
@@ -118,14 +158,17 @@ Build the host tools, SDK, and emulator, then create a source-plus-binaries arch
 
 The tarball contains the initialized source submodules, copied skills, examples,
 Python scripts, host binaries, `pcfx-headless`, and (when a toolchain is available)
-the bundled V810 toolchain under `toolchain/v810-gcc`. Set `V810_GCC` to another
-toolchain when selecting it manually. It excludes Git metadata,
+the V810 LLVM toolchain under `toolchain/v810-llvm` (only the files PC-FX builds use,
+even when the local `toolchain/v810-llvm` is a symlink to a full LLVM install) plus
+`toolchain/v810-sysroot`. It excludes Git metadata,
 build scratch files, and BIOSes.
 
 ## References
 
+- [v810-llvm-pcfx](https://github.com/gameblabla/v810-llvm-pcfx)
 - [v810-gcc](https://github.com/jbrandwood/v810-gcc)
 - [pcfxtools](https://github.com/jbrandwood/pcfxtools)
+- [libgamefx](https://github.com/gameblabla/libgamefx)
 - [libpcfx](https://github.com/gameblabla/libpcfx)
 - [doompcfx](https://github.com/gameblabla/doompcfx)
 - [pcfxemu](https://github.com/gameblabla/pcfxemu/tree/v2)

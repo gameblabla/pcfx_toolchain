@@ -8,8 +8,13 @@ headless testing.
 
 ## Layout
 
-- `vendor/v810-gcc/` — pinned GCC 4.9.4/binutils/newlib build source.
-- `vendor/libpcfx/` — pinned PC-FX SDK, linker script, runtime, and examples.
+- `vendor/v810-gcc/` — pinned GCC 4.9.4/binutils/newlib source; only used to build the
+  newlib/libgcc sysroot (the compiler is V810 LLVM, see Toolchain below).
+- `vendor/libgamefx/` — pinned PC-FX library the examples and new projects link
+  (`-lgamefx`): a libpcfx fork with hardware fixes, same headers, plus the linker
+  script and `crt0.o`. `scripts/build-sdk.sh` builds it into `vendor/libgamefx/build/`.
+- `vendor/libpcfx/` — original PC-FX SDK and its examples; kept only for Doom PC-FX
+  until it moves to libgamefx.
 - `vendor/pcfxtools/` — original small host tools, retained for compatibility.
 - `vendor/pcfxemu/` — pinned `v2` emulator source and headless build.
 - `vendor/doompcfx/` — ambitious Doom PC-FX reference implementation.
@@ -25,7 +30,7 @@ headless testing.
 
 ## Non-negotiable facts
 
-- Do not invent PC-FX register semantics. Use the copied skills, `libpcfx`, the
+- Do not invent PC-FX register semantics. Use the copied skills, `libgamefx`/`libpcfx`, the
   manuals in `DOCUMENTATION/`, and the emulator source.
 - For hardware-facing questions and changes, resolve conflicts in this order:
   the original Japanese Hudson Soft manuals in `DOCUMENTATION/ORIGINAL_JPN/`,
@@ -51,6 +56,7 @@ headless testing.
 git submodule update --init --recursive
 ./scripts/doctor.sh
 ./scripts/build-host-tools.sh
+./scripts/build-toolchain.sh --build   # or --link/--copy an existing V810 LLVM install
 ./scripts/build-sdk.sh
 ./scripts/build-headless.sh
 make -C examples/hello cd
@@ -63,17 +69,39 @@ bring-up template. For a large game, keep only the boot program in the BIOS-load
 region and put large data behind `append` in `cdlink.txt`; inspect the generated LBA
 header before writing a loader.
 
-## Toolchain discovery
+## Toolchain
 
-The default bundled layout is `toolchain/v810-gcc` for the V810 compiler and
-`toolchain/bin/` for host tools such as `bincat`, `pcfx-cdlink`, and `pcfx-headless`.
-The scripts automatically check these locations in order:
+The compiler is the V810 LLVM from
+[gameblabla/v810-llvm-pcfx](https://github.com/gameblabla/v810-llvm-pcfx): `clang`
+with `--target=v810-unknown-pcfx` and `ld.lld`. The `pcfx` target keeps the v810-gcc
+calling convention and leading-`_` symbol names, so it links against `libgamefx` (built
+with clang by `scripts/build-sdk.sh`) and a small newlib/libgcc sysroot built by
+v810-gcc. Project Makefiles include `scripts/pcfx-rules.mk` (the common build rules every
+example uses; `make icache` trains an instruction-cache layout, see `tools/icache/README.md`),
+which includes `scripts/pcfx-toolchain.mk`, which defines `CC`,
+`AS`, `LD`, `OBJCOPY`, `PCFX_CFLAGS`, `PCFX_LDFLAGS` and `PCFX_LIBS`
+(`-mllvm -v810-sda-threshold=256` replaces GCC's `-msda=256`).
 
-1. `V810_GCC` (or legacy `V810GCC`), when set;
-2. `$PCFX_TOOLKIT_ROOT/toolchain/v810-gcc`;
-3. `/opt/v810-gcc`.
+| Path | Contents |
+|---|---|
+| `toolchain/v810-llvm` | LLVM install (`bin/clang`, `bin/ld.lld`, `llvm-*`, `lib/clang`) |
+| `toolchain/v810-sysroot` | newlib headers, `libc.a`/`libm.a`/`libsim.a`, `libgcc.a` |
+| `toolchain/bin/` | `bincat`, `pcfx-cdlink`, `pcfx-headless`, other host tools |
 
-`V810GCC` remains accepted for compatibility with older projects. Set
-`PCFX_TOOLCHAIN_DIR` when the bundled `toolchain/` directory has been moved. Running
-`source scripts/env.sh` exports the discovered path as both `V810_GCC` and `V810GCC`,
-so examples and older Makefiles use the same compiler without manual searching.
+The scripts look for the compiler in `V810_LLVM`, then `toolchain/v810-llvm`, then
+`/opt/v810-llvm`; and for the sysroot in `V810_SYSROOT`, then `toolchain/v810-sysroot`.
+`source scripts/env.sh` exports both. Set `PCFX_TOOLCHAIN_DIR` when `toolchain/` has
+been moved. `scripts/build-toolchain.sh` installs them:
+
+```sh
+./scripts/build-toolchain.sh --build              # clone + build v810-llvm-pcfx (pinned)
+./scripts/build-toolchain.sh --link /path/install # symlink an existing install (no copy)
+./scripts/build-toolchain.sh --copy /path/install # copy only the files PC-FX builds use
+# sysroot: copied from a v810-gcc install (V810_GCC, toolchain/v810-gcc, /opt/v810-gcc),
+# or --sysroot-from PATH, or --sysroot-build (builds vendor/v810-gcc once)
+```
+
+GNU as and LLVM disagree on where a 16-bit immediate relocation points, so the
+sysroot archives are rewritten for `ld.lld` by `tools/v810-gnu-relocs-for-lld.py`
+during installation. Do not link those converted archives with GNU `v810-ld`, and do
+not link other GNU-assembled objects with `ld.lld` without running that tool on them.

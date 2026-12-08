@@ -28,6 +28,10 @@ python3 PCFX_Skills/pcfx-palette-transitions/measure_presented.py \
   --start 1800 --window 60 --minimum 60
 ```
 
+For a transition triggered by input, pass `--commands input.txt` to the same
+checker. It runs the identical script for both RAM captures; place `--start`
+after the scene you intend to measure has appeared.
+
 On 2026-09-24, the bundled headless emulator produced 888 updates at field
 1800 and 948 at field 1860, using the fresh ELF/map symbol address `0x8bd8`:
 **60 updates in 60 fields**. That establishes the emulator cadence; the PC-FX

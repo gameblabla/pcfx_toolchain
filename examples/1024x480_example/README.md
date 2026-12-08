@@ -21,10 +21,10 @@ is platform-independent.
 
 ## Build from source
 
-Merge `source/game-example.mk` into the original toolkit's `examples/`
-and merge `source/tetsu-hires-480i/` into that same `examples/` directory:
+The Makefile uses the toolkit's common rules (`scripts/pcfx-rules.mk`); set
+`PCFX_TOOLKIT_ROOT` if this directory is moved out of `examples/1024x480_example/`:
 
-    cd examples/tetsu-hires-480i
+    cd examples/1024x480_example/source/tetsu-hires-480i
     python3 -m pip install pillow numpy scipy
     make clean && make cd
     python3 tools/verify_assets.py build

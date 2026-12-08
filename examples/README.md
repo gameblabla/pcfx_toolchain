@@ -28,6 +28,11 @@
 - `../PCFX_Skills/pcfx-3d-pipeline/template/` — a verified software-3D cube template
   and host-side test harness.
 
-The example Makefiles prefer `toolchain/v810-gcc` and `vendor/libpcfx`; export
-`V810_GCC` (or legacy `V810GCC`) or `LIBPCFX` to point them elsewhere. Build products are disposable and
+Every example Makefile sets a few variables and includes `scripts/pcfx-rules.mk`, the
+common build rules (compile, link, disc with LBA relinking, HuEXE, `run`, `clean`); the
+rules include `scripts/pcfx-toolchain.mk` (V810 LLVM clang + ld.lld). They link with
+the instruction-cache layout in `icache.ld` when a project has one, and `make icache`
+trains it from emulator traces (`../tools/icache/README.md`). The toolchain files
+are `toolchain/v810-llvm`, `toolchain/v810-sysroot` and `vendor/libgamefx`; export
+`V810_LLVM`, `V810_SYSROOT` or `LIBGAMEFX` to point them elsewhere. Build products are disposable and
 are ignored by Git.
