@@ -1,0 +1,37 @@
+--- a/mednafen/hw_cpu/v810/v810_profile.h	2026-11-28 22:31:43.628887392 +0100
++++ b/mednafen/hw_cpu/v810/v810_profile.h	2026-11-28 22:31:43.643488334 +0100
+@@ -66,6 +66,8 @@
+ extern uint32_t v810p_pgo_cnt[V810_PROF_RAMSIZE >> 1];
+ void v810p_pgo_edge(uint32_t src, uint32_t dst);
+ 
++void v810p_trace(int kind, uint32_t addr);
++
+ /* --- inline hooks --- */
+ static inline void v810_prof_instr(uint32_t pc, int64_t ts)
+ {
+@@ -137,6 +139,7 @@
+ 
+ static inline void v810_prof_cache(int kind, uint32_t addr)
+ {
++	v810p_trace(kind, addr);
+ 	if(kind == V810_PROF_HIT)
+ 		v810p_ch_hit++;
+ 	else
+--- a/mednafen/hw_cpu/v810/v810_profile.c	2026-11-28 22:31:43.628832699 +0100
++++ b/mednafen/hw_cpu/v810/v810_profile.c	2026-11-28 22:31:43.643676137 +0100
+@@ -132,6 +132,15 @@
+ 	fwrite(&v, 4, 1, pl_f); pl_n++;
+ 	if(pl_n == pl_max) { fclose(pl_f); pl_f = 0; }
+ }
++static FILE *tr_f; static int tr_init; static unsigned long long tr_n, tr_max;
++void v810p_trace(int kind, uint32_t addr)
++{
++	if(!tr_init) { const char *o = getenv("V810_TRACE_OUT"); const char *m = getenv("V810_TRACE_MAX"); tr_init = 1; tr_max = m ? strtoull(m, 0, 10) : 0; if(o) tr_f = fopen(o, "wb"); }
++	if(!tr_f || tr_n >= tr_max || (addr >= 0x200000u && addr < 0xFFF00000u)) return;   /* RAM and the BIOS ROM vector area (0xFFFFFExx: the IRQ stubs) */
++	uint32_t v = (addr & 0x3FFFFFFFu) | ((uint32_t)kind << 30);
++	fwrite(&v, 4, 1, tr_f); tr_n++;
++	if(tr_n == tr_max) { fclose(tr_f); tr_f = 0; }
++}
+ void v810_prof_report(unsigned long long frames)
+ {
+ 	const double CYC_PER_FIELD = 21477000.0 / 60.0;   /* V810 21.477 MHz, 60 fields/s */
