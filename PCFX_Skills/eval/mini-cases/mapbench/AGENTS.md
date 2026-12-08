@@ -10,5 +10,5 @@ src/mr_span8.S is the hot span in V810 assembly, src/main.c draws 48 pictures wi
 
 PC-FX skills: .opencode/PCFX_SKILLS_ROUTER.md routes to .opencode/skills/*/SKILL.md. Read the router first.
 Profiling: `make prof` (per-function cycles, instructions, icache misses, stalls; see the pcfx-v810-profiling skill).
-objdump: /home/anonymous/Documents/DEV/pcfx_toolchain/toolchain/v810-llvm/bin/llvm-objdump -d mapbench.elf
+objdump: $PCFX_TOOLKIT_ROOT/toolchain/v810-llvm/bin/llvm-objdump -d mapbench.elf
     icache.ld        the trained instruction-cache layout (make icache retrains it: ~2 min). Keep it while comparing source changes.

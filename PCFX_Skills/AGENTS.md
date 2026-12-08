@@ -74,7 +74,7 @@ export PATH="$V810_LLVM/bin:$PATH"
 
 Do not replace these with paths from the machine that produced the bundle.
 The repository scripts use the same discovery order: `V810_LLVM`, the bundled
-`$PCFX_TOOLKIT_ROOT/toolchain/v810-llvm`, then `/opt/v810-llvm` (and `V810_SYSROOT`,
+`$PCFX_TOOLKIT_ROOT/toolchain/v810-llvm`, then a system-wide install under the usual opt prefix (and `V810_SYSROOT`,
 then `toolchain/v810-sysroot`, for newlib/libgcc). `PCFX_TOOLCHAIN_DIR` can relocate
 the bundled directory.
 

@@ -7,8 +7,9 @@ OUT=$S/results/$CASE.$TAG; mkdir -p $OUT
 cd $D || exit 1
 git checkout -q -- . && git clean -fdq -e out -e .opencode -e build
 rm -rf .opencode; mkdir -p .opencode/skills
-cp -a /home/anonymous/Documents/DEV/pcfx_toolchain/PCFX_Skills/pcfx-* .opencode/skills/
-cp /home/anonymous/Documents/DEV/pcfx_toolchain/PCFX_Skills/SKILLS.md .opencode/PCFX_SKILLS_ROUTER.md
+SKILLS_SRC=${PCFX_TOOLKIT_ROOT:-$(cd "$(dirname "$0")/../../.." && pwd)}/PCFX_Skills
+cp -a "$SKILLS_SRC"/pcfx-* .opencode/skills/
+cp "$SKILLS_SRC"/SKILLS.md .opencode/PCFX_SKILLS_ROUTER.md
 make -s cd >/dev/null 2>&1
 timeout $TO opencode run --auto --archived -m local/qwen3.8-27b --format json "$(cat $D/TASK.md)" > $OUT/session.jsonl 2> $OUT/stderr.txt
 echo "opencode exit $?" > $OUT/status

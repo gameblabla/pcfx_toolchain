@@ -270,7 +270,7 @@ Do not start at hand-scheduling. Every project here that did, wasted the effort.
 
 ## 8. The gold standard: FE_game's 16bpp field-aware renderer
 
-FE_game (`~/Documents/DEV/FE_game`, `pcfx/src/pfxr.c`, `pcfx/asm/pfxr_rows.S`,
+FE_game (the Radiant Dawn port tree, `pcfx/src/pfxr.c`, `pcfx/asm/pfxr_rows.S`,
 `pcfx/asm/pfxr_setup.S`, `docs/PCFX-PORT.md`) is the fastest and most complete PC-FX
 3D renderer in this workspace. Its numbers are **pcfxemu** measurements (the console-
 fitted model) unless marked console; "fields a picture" is from its benchmark builds
