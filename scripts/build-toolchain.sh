@@ -9,6 +9,13 @@
 #   --copy PATH    copy the parts of an existing LLVM install PC-FX builds use
 #   --build        git clone github.com/gameblabla/v810-llvm-pcfx at
 #                  $V810_LLVM_REF into build/, build it, and copy it in
+#   --prebuilt [PATH]
+#                  copy a prebuilt V810 LLVM install (default: $V810_PREBUILT,
+#                  else ../v810-llvm/pcfx-v810-llvm/install next to this repo's
+#                  parent directory, else the build/ install from --build)
+#
+# Skills: after the toolchain, PCFX_Skills/ is mirrored into .agents, .codex and
+# .opencode by scripts/sync-agent-skills.sh (skip with --no-skills).
 #
 # Sysroot (newlib libc/libm/libsim + libgcc + headers, built with v810-gcc;
 # the v810-unknown-pcfx clang target is ABI-compatible with them; their
@@ -25,13 +32,20 @@ llvm_mode=""
 llvm_path=""
 sysroot_mode=""
 sysroot_path=""
+sync_skills=1
+prebuilt_default="$PCFX_REPO_ROOT/../v810-llvm/pcfx-v810-llvm/install"
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --link|--copy) llvm_mode="${1#--}"; llvm_path="${2:-}"; shift 2 ;;
         --build) llvm_mode=build; shift ;;
+        --prebuilt)
+            llvm_mode=copy
+            if [[ $# -gt 1 && "$2" != --* ]]; then llvm_path="$2"; shift 2; else shift; fi
+            ;;
         --sysroot-from) sysroot_mode=copy; sysroot_path="${2:-}"; shift 2 ;;
         --sysroot-build) sysroot_mode=build; shift ;;
-        *) pcfx_die "usage: $0 [--link PATH | --copy PATH | --build] [--sysroot-from GCC_PATH | --sysroot-build]" ;;
+        --no-skills) sync_skills=0; shift ;;
+        *) pcfx_die "usage: $0 [--prebuilt [PATH] | --link PATH | --copy PATH | --build] [--sysroot-from GCC_PATH | --sysroot-build] [--no-skills]" ;;
     esac
 done
 
@@ -41,12 +55,23 @@ llvm_dest="$PCFX_TOOLCHAIN_DIR/v810-llvm"
 if [[ -z "$llvm_mode" ]]; then
     if [[ -x "$llvm_dest/bin/clang" ]]; then
         llvm_mode=keep
+    elif [[ -n "${V810_PREBUILT:-}" && -x "$V810_PREBUILT/bin/clang" ]]; then
+        llvm_mode=copy
+        llvm_path="$V810_PREBUILT"
     elif [[ -n "${V810_LLVM:-}" ]]; then
         llvm_mode=link
         llvm_path="$V810_LLVM"
+    elif [[ -x "$prebuilt_default/bin/clang" ]]; then
+        llvm_mode=copy
+        llvm_path="$prebuilt_default"
     else
-        pcfx_die "no toolchain/v810-llvm; pass --link PATH, --copy PATH or --build"
+        pcfx_die "no toolchain/v810-llvm; pass --prebuilt [PATH], --link PATH, --copy PATH or --build"
     fi
+fi
+
+if [[ "$llvm_mode" == copy && -z "$llvm_path" ]]; then
+    # --prebuilt without a path, or copy chosen above with a default path
+    llvm_path="${V810_PREBUILT:-$prebuilt_default}"
 fi
 
 case "$llvm_mode" in
@@ -131,4 +156,8 @@ if [[ "$sysroot_mode" == copy ]]; then
     echo "SYSROOT installed newlib/libgcc from $sysroot_path into $sysroot_dest"
 else
     echo "SYSROOT keeping $sysroot_dest"
+fi
+
+if [[ "$sync_skills" == 1 ]]; then
+    "$PCFX_REPO_ROOT/scripts/sync-agent-skills.sh"
 fi
