@@ -1,7 +1,7 @@
 # PC-FX project — how to use the skill bundle
 
 You are working on PC-FX homebrew (NEC PC-FX, 1994: V810 CPU at 21.477 MHz, KING +
-HuC6261 + two HuC6270 video chips, 2 MB main RAM, no FPU, no hardware 3D).
+HuC6261 + two HuC6270 video chips, 2 MB main RAM, a slow single-precision FPU, no hardware 3D).
 
 A skill bundle is available at `PCFX_Skills/`. It records what was **measured on real
 PC-FX hardware** in this workspace. **When it contradicts your general knowledge of
@@ -80,7 +80,7 @@ map, never by hand-computed addresses.
   `pcfx-character-animation`; preserve skin-influence seams, frame-zero root motion, and object-space clips.
   Exact native screen-pose streams are legal only for a proven closed finite visible-state
   set and are invalid for an extensible animation viewer.
-- **No `float` or `double`.** There is no FPU. See `pcfx-fixed-point`.
+- **No `float` or `double` in hot code.** The FPU is too slow for a game and `double` is soft-float; float is acceptable only in cold code or unusual ports (an OS). See `pcfx-fixed-point`.
 - **Vertical blanking is raster 262 and 0..21**, never `>= 240`.
 - **A clean emulator run does not prove hardware correctness**, and for timing bugs it
   proves nothing. Say so instead of inventing a verification procedure.

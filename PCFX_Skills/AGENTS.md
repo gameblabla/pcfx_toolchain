@@ -62,28 +62,29 @@ the project is elsewhere, set `PCFX_TOOLKIT_ROOT` to the toolkit root.
 ```bash
 export PCFX_TOOLKIT_ROOT="${PCFX_TOOLKIT_ROOT:-.}"
 export PCFX_SKILLS="${PCFX_SKILLS:-$PCFX_TOOLKIT_ROOT/PCFX_Skills}"
-export V810_GCC="${V810_GCC:-${V810GCC:-$PCFX_TOOLKIT_ROOT/toolchain/v810-gcc}}"
-export V810GCC="${V810GCC:-$V810_GCC}"  # compatibility alias
-export LIBPCFX="${LIBPCFX:-$PCFX_TOOLKIT_ROOT/vendor/libpcfx}"
+export V810_LLVM="${V810_LLVM:-$PCFX_TOOLKIT_ROOT/toolchain/v810-llvm}"
+export V810_SYSROOT="${V810_SYSROOT:-$PCFX_TOOLKIT_ROOT/toolchain/v810-sysroot}"
+export LIBGAMEFX="${LIBGAMEFX:-$PCFX_TOOLKIT_ROOT/vendor/libgamefx}"
 export PCFXEMU="${PCFXEMU:-$PCFX_TOOLKIT_ROOT/toolchain/bin/pcfx-headless}"
 export PCFXEMU_PROF="${PCFXEMU_PROF:-$PCFX_TOOLKIT_ROOT/toolchain/bin/pcfx-headless-prof}"
-export PATH="$V810_GCC/bin:$PATH"
+export PATH="$V810_LLVM/bin:$PATH"
 # Set this only when running the emulator; the BIOS remains external.
 # export PCFX_BIOS_DIR="$YOUR_LEGALLY_OBTAINED_BIOS_DIR"
 ```
 
 Do not replace these with paths from the machine that produced the bundle.
-The repository scripts use the same discovery order: `V810_GCC`, the bundled
-`$PCFX_TOOLKIT_ROOT/toolchain/v810-gcc`, then a system-installed V810 toolchain.
-`V810GCC` is retained as a compatibility alias; `PCFX_TOOLCHAIN_DIR` can relocate
+The repository scripts use the same discovery order: `V810_LLVM`, the bundled
+`$PCFX_TOOLKIT_ROOT/toolchain/v810-llvm`, then `/opt/v810-llvm` (and `V810_SYSROOT`,
+then `toolchain/v810-sysroot`, for newlib/libgcc). `PCFX_TOOLCHAIN_DIR` can relocate
 the bundled directory.
 
 | Path | What it is |
 |---|---|
-| `vendor/libpcfx/` | The SDK: `king.h`, `tetsu.h`, `vdc.h`, `contrlr.h`, `timer.h`, `cd.h`, `sound.h`. **`vendor/libpcfx/examples/` is the single best source of correct bring-up code.** |
+| `vendor/libgamefx/` | The library projects link (`-lgamefx`, built in `vendor/libgamefx/build/`): a libpcfx fork with hardware fixes and the same headers. See its README for the fixed bugs. |
+| `vendor/libpcfx/` | The original SDK (Doom PC-FX still links it): `king.h`, `tetsu.h`, `vdc.h`, `contrlr.h`, `timer.h`, `cd.h`, `sound.h`. **`vendor/libpcfx/examples/` is the single best source of correct bring-up code.** |
 | `vendor/pcfxemu/` | Mednafen-derived emulator source. The bundled `toolchain/bin/pcfx-headless` is the test harness; `PROFILE=1` builds add a V810+KING profiler. |
 | `DOCUMENTATION/` | Bundled NEC/Hudson chip manuals and translations (`C6230`=SoundBox/ADPCM, `C6261`=Tetsu, `C6272`=KING including the HuC6271 RAINBOW transfer and scroll rules, `C6273`=FXGA-board-only). There is **no** HuC6270 (VDC) or HuC6271 manual here; VDC facts come from `vendor/pcfxemu` and label as such. Authoritative when the SDK is ambiguous. |
-| `vendor/v810-gcc/` and `toolchain/v810-gcc/` | V810 compiler source and the bundled compiler binary. |
+| `toolchain/v810-llvm/`, `toolchain/v810-sysroot/` | V810 LLVM compiler (clang + ld.lld, from github.com/gameblabla/v810-llvm-pcfx) and the GCC-built newlib/libgcc it links against. `vendor/v810-gcc/` only builds that sysroot. |
 | `vendor/doompcfx/` | Bundled Doom port; its renderer and performance notes are available in this checkout. |
 | `tools/large-game/doom/` | Reusable large-game asset, CD, checksum, and profiling helpers copied from the local Doom workspace. |
 | `PCFX_Skills/` | This bundle: measured hardware notes, templates, evals, and the local-model wrapper. |
@@ -97,25 +98,29 @@ They are long, but they record *why* things were done. Grep them before redoing 
 
 ## 2. Toolchain and build
 
-```bash
-export V810_GCC="${V810_GCC:-${V810GCC:-$PCFX_TOOLKIT_ROOT/toolchain/v810-gcc}}"
-export V810GCC="${V810GCC:-$V810_GCC}"
-export PATH="$V810_GCC/bin:$PATH"
+```make
+PCFX_TOOLKIT_ROOT ?= /path/to/toolkit
+include $(PCFX_TOOLKIT_ROOT)/scripts/pcfx-toolchain.mk   # CC, AS, LD, OBJCOPY, PCFX_*
+CFLAGS  = $(PCFX_CFLAGS) -O2 -Wall -std=gnu99
+LDFLAGS = $(PCFX_LDFLAGS)
+LIBS    = $(PCFX_LIBS)
 ```
 
-GCC is **4.9.4**, C99/gnu99. Standard flags (from `vendor/libpcfx/examples/example.mk`, verified):
+The compiler is V810 LLVM: `clang --target=v810-unknown-pcfx` and `ld.lld`. The `pcfx`
+target keeps the v810-gcc calling convention and `_` symbol prefix, so it links
+against libgamefx and the GCC-built newlib/libgcc in `toolchain/v810-sysroot`.
+`-mllvm -v810-sda-threshold=256` is the equivalent of GCC's `-msda=256`; GCC-only flags
+(`-mv810`, `-msda=`, `-mno-prolog-function`) are rejected by clang. Codegen notes in
+these skills that were measured with v810-gcc 4.9.4 say so; re-measure before relying
+on them with clang.
 
-```
--O2 -Wall -std=gnu99 -mv810 -msda=256 -mno-prolog-function
-```
-
-The normal SDK template links with `-T ldscripts/v810.x`, `crt0.o`, and
-`-lpcfx -lc -lsim -lgcc`. A performance-critical renderer may impose a stricter
+The normal SDK template links with `-T ldscripts/v810.x`, libgamefx's `build/crt0.o`, and
+`-lgamefx -lc -lsim -lgcc`. A performance-critical renderer may impose a stricter
 freestanding contract and link only its required device archive. In that case, read
 **[pcfx-freestanding-runtime]**, remove libc/libgcc assumptions deliberately, and audit
 the final map and ELF; do not merely delete libraries and hope the link is clean.
 
-Building a bootable disc is `objcopy -O binary` → `bincat` → `pcfx-cdlink`. The exact,
+Building a bootable disc is `llvm-objcopy -O binary` → `bincat` → `pcfx-cdlink`. The exact,
 verified sequence and a copy-paste project template are in **[pcfx-bringup]**.
 
 **Always `make clean` between A/B performance builds** — stale objects silently keep old
@@ -170,6 +175,27 @@ Set expectations *before* designing, so you don't promise 60 fps for a scene tha
 | Complex static 3D character, 8bpp, full geometry | **3.017 fps** measured corrected baseline |
 | Animation-safe complex character, 10 compressed clips, live transform/raster | **2.967 fps** emulator-profiler baseline |
 | Full 6-DOF 3D engine | ~2 fps |
+| Flat-shaded cube, 16bpp RAM frame + row-extent upload (`pcfx-3d-pipeline`) | **60 fps** at 240p, **30 matched pairs/s** at 256x480i |
+| FE_game: 995-triangle textured, Gouraud-lit character, 16bpp 480i matched pairs | ~9 pairs/s (6.6 fields a pair) |
+| FE_game battle: two textured fighters, perspective floor, RAINBOW sky, 480i | 5.9 pictures/s |
+
+Treat these as workload measurements, not universal retail-hardware promises. A reported
+`3dtankdemo` run was 18–19 fps on hardware versus about 60 in Mednafen; its exact setup
+was not recorded, so use it as a warning rather than a benchmark. A separate 2026
+retail-hardware probe measured dense cached `out.h` writes to idle KING KRAM at
+**530–533 ns per 16-bit word** (about **11.4 V810 clocks**). Clearing a full 30,720-word
+256×240 8bpp page therefore costs about **16.3–16.4 ms** in per-word service time alone.
+Four-NOP spacing lowered the probe's corrected write service estimate to 344–346 ns,
+but the four NOP cycles still run: the performance advice is to schedule useful
+independent work between stores, not to add NOPs. The test did not capture exact READY
+timing or publish active-display contention numbers; its measured kernels came from
+build `7C1038B50E`. Details: [pcfx-v810-performance] §2.1 and
+`findings/king_write_test_20261014/`.
+
+There is an unresolved discrepancy with `vendor/pcfxemu/mednafen/pcfx/king.c`, whose
+write-latch model uses a nominal 16-clock dense interval plus display-fetch contention.
+Keep the direct hardware result scoped to its tested idle-bank stream; do not present
+the emulator setting as a measurement from that probe.
 
 **The V810 has no hardware 3D or FPU.** It does have 32-bit `DIV`/`DIVU`; use those
 explicitly when a strict build must not pull software arithmetic helpers. Software 3D
@@ -180,12 +206,20 @@ a native 256x240 raster while using the 512x256 KING affine surface only as pres
 packing. Keep the release face-area threshold at zero and verify `(uv >> 2) & 63` texture
 sampling before blaming the source asset.
 
-The three levers that actually move the needle, in order:
+The three levers measured in emulator profiles that move the needle, in order:
 1. **Do less rendering work** — culling, overdraw, record traffic, and only when the
    output contract permits it, viewport size or LOD.
 2. **1 KB icache** — a hot loop that doesn't fit evicts itself every iteration.
 3. **2 KiB DRAM page changes** — `colormap[texture[t]]` flips the open page twice *per pixel*;
    batching 4 pixels cut a real span drawer's cost measurably.
+
+For retail hardware, budget the KING output bus as well: reduce unnecessary KRAM words
+and place useful independent work between data-port writes. A write waits while a BG
+fetches from **its KRAM bank** (address bit 17): console lab 2289 ns a word under a 64K BG
+vs 698 under a 256-colour one and 566 in blanking. Keep the picture being written in the
+bank nothing fetches ([pcfx-3d-rasterizer] §0, §8). Emulator OUT instruction
+costs and the direct idle-bank hardware probe disagree on the dense write interval, so
+profile in the emulator and measure the shipping renderer on the target.
 
 Full cycle model, the measured do-and-don't catalogue, and the **±3% layout noise floor**
 (any edit anywhere moves fps by up to ±3%, so a predicted win under ~1 ms/frame is
@@ -225,14 +259,14 @@ output rather than extrapolating from assembly or host-CPU folklore.
 | **pcfx-vdc-tiles-sprites** | 2D games: tilemaps, scrolling, sprites, two-chip layering. |
 | **pcfx-kram-layout** | Planning KRAM; corruption where two subsystems overlap. |
 | **pcfx-software-3d** | Any 3D: budget, LOD, viewport — decide *what* to draw. |
-| **pcfx-3d-rasterizer** | The per-pixel inner loop: span/column kernels, the KING write cursor, DRAM-page load clustering, hand-scheduled V810 drawers. |
-| **pcfx-3d-pipeline** | Wiring a 3D renderer to the screen; a verified 60 fps template, and the two bugs that render it black. |
+| **pcfx-3d-rasterizer** | Where pixels go (RAM work frame vs KRAM), the FE_game gold-standard 16bpp field-aware renderer, span/column kernels, DRAM-page load clustering, hand-scheduled V810 passes. |
+| **pcfx-3d-pipeline** | Wiring a 3D renderer to the screen: a verified cube template (16bpp RAM frame, per-field KING IRQ, 240p 60 fps / 480i 30 pairs/s), the bugs that render it black or slow. |
 | **pcfx-character-8bpp** | One large textured mesh must remain intact; native 256x240 affine packing, exact UV/atlas sampling, compact face pipeline, black outline. |
 | **pcfx-character-animation** | Any shared COLLADA base skeleton, compatible animation clips, influence-safe mesh, frame-zero root/body motion, PCA1/LZ4 CD archive, viewer controls and animation profiling. |
 | **pcfx-freestanding-runtime** | A renderer must avoid newlib/libgcc, float, int64, software helpers, timer IRQs, and registered handlers; audit source, map, and ELF. |
-| **pcfx-fixed-point** | Any math. There is no FPU — a `float` is a disaster, not a slowdown. |
+| **pcfx-fixed-point** | Any math. The FPU is slow and `double` is soft-float: fixed point in every hot path; float only in cold code or unusual ports. |
 | **pcfx-v810-performance** | **Before** any optimization work. Cycle costs + measured failures. |
-| **pcfx-v810-c** | Ordinary C compiled by V810 GCC 4.9.4: integer promotions, signed/unsigned codegen, helper calls, and common C patterns. This does not cover inline V810 assembly or `.S` files. |
+| **pcfx-v810-c** | Ordinary C compiled by the V810 LLVM clang: integer promotions, signed/unsigned codegen, helper calls, and common C patterns. This does not cover inline V810 assembly or `.S` files. |
 | **pcfx-v810-cpu-model** | When modifying or auditing the emulator profiler/cycle model itself. |
 | **pcfx-v810-profiling** | Getting the numbers: `pcfx-headless-prof`, icache, DRAM pages, flag stalls. |
 | **pcfx-optimize-loop** | Build knobs and automated search; the noise floor; recording results. |
@@ -267,5 +301,8 @@ actually teaches what it claims, using real fixes from this workspace's git hist
 6. **Hand-schedule** (`pcfx-v810-performance`) — last, and only for a profiler-proven >10% hot loop; use `pcfx-character-8bpp` for its character-specific kernels.
 
 On this machine multiplies are cheap (all slow ops together measured **0.17%** of a
-frame) while compares, taken branches and I/O port reads are expensive. "Avoid the
-multiply" is not a PC-FX rule; let the profile decide.
+frame in one renderer; FE_game's fully optimised battle still spends ~13% in `mul`, as a
+floor rather than a lever) while compares, taken branches and I/O port reads are
+expensive. Dense KING KRAM
+data writes can also block on real hardware, beyond the emulator's instruction-level
+OUT cost. "Avoid the multiply" is not a PC-FX rule; let the profile decide.

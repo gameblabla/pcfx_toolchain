@@ -1,6 +1,6 @@
 # PC-FX skill bundle — index and router
 
-Thirty-two knowledge modules for PC-FX homebrew. Each is a directory with a
+Thirty-five knowledge modules for PC-FX homebrew. Each is a directory with a
 `SKILL.md`; some ship runnable tools next to it.
 
 **How to use this file: find your symptom or task in §1, open only the modules it
@@ -52,6 +52,8 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | **Put a PNG/still picture onscreen**, or choose among 8bpp, 16-color, 64K/high-color, and 16M modes | **pcfx-2d-picture** first; it routes to KING BG0, VDC, RAINBOW, or the direct-YUV path and explains palette/index handling. |
 | Software-3D renderer black/blank; transform or page-flip bugs | **pcfx-3d-pipeline §1 first** — it names both causes — then pcfx-king-framebuffer, pcfx-emulator-testing |
 | "Every piece works in isolation but the renderer draws nothing" | **pcfx-3d-pipeline §1b** (the MUL high word), then §1a (the CG-base units) |
+| 480i / interlaced 3D: edges comb or every line pair looks swapped; a field shows a half-old picture | **pcfx-3d-pipeline §3** (matched pairs, field order, screenshot at even frame counts), then **pcfx-3d-rasterizer §8.1–§8.3** |
+| Thin lines or a black top row on 3D pictures on a console only, clean in the emulator | **pcfx-3d-rasterizer §8.6** (KRAM address set while the beam reads the bank; writes on lines 20–21) |
 | Horizontal pixel pairs swapped or single-pixel span edges wrong | **pcfx-king-framebuffer §2** for the byte-lane contract, then **pcfx-3d-rasterizer §1** for the span writer |
 | Tiles, sprites, scrolling, sprite order | **pcfx-vdc-tiles-sprites** |
 | RAINBOW background/sky/FMV, scrolling RAINBOW layer, RAINBOW stream looks wrong (right-side glitch, washed out, too large), black RAINBOW player | **pcfx-rainbow** (start from its §0 templates) |
@@ -68,7 +70,8 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 
 | Situation | Read (in this order) |
 |---|---|
-| Any performance work at all | **pcfx-v810-profiling** first — always |
+| Any performance work at all | **pcfx-v810-profiling** first — always; then the hunt list in **pcfx-fast-pixels §0** |
+| Fast in emulator, slow on hardware; the renderer streams pixels to KING KRAM | **pcfx-king-framebuffer §5**, **pcfx-v810-performance §2.1**, then **pcfx-v810-cpu-model §9** for the unresolved model gap |
 | Understanding the cost model | **pcfx-v810-performance**, **pcfx-v810-cpu-model** |
 | Tuning placement / unroll / thresholds | **pcfx-optimize-loop** |
 | A 3D renderer's design and budget | **pcfx-software-3d** |
@@ -76,8 +79,15 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | The answer is not derivable — placement, unroll, thresholds | **pcfx-self-improve** §4, **pcfx-optimize-loop** |
 | Shared skeleton, compatible COLLADA clips, runtime animation/movement, compressed clip archive | **pcfx-character-animation**, plus pcfx-character-8bpp and pcfx-cd-assets |
 | A per-pixel inner loop, span/column drawer, texture mapper | **pcfx-3d-rasterizer**, with **pcfx-v810-performance** |
-| Writing or optimizing ordinary C for V810 GCC; signedness, integer promotions, and generated code | **pcfx-v810-c**, then **pcfx-v810-profiling** and **pcfx-v810-performance** for measured performance work |
+| A mesh renderer (character, models): overdraw, triangle setup, 16bpp, 480i, upload cost | **pcfx-3d-rasterizer §0 and §8** (FE_game, the gold standard), then **pcfx-3d-pipeline** for the verified small version |
+| Uploading a RAM frame to KRAM is slow; writes wait while the display fetches | **pcfx-3d-rasterizer §0, §8.6**, **pcfx-v810-performance §2.1** (console costs by fetch-slot load) |
+| A clear or copy loop is hot, or a profile shows `memset`/`memcpy` | **pcfx-v810-performance §5** (clang loop-idiom calls; libgamefx `memset` is bytewise) |
+| Hot code is spread over many functions; icache misses after every change | **pcfx-optimize-loop §5b** (a layout trained on fetch traces) |
+| Writing or optimizing ordinary C for the V810 (LLVM clang); signedness, integer promotions, and generated code | **pcfx-v810-c**, then **pcfx-v810-profiling** and **pcfx-v810-performance** for measured performance work |
 | A `float` appears anywhere | **pcfx-fixed-point** |
+| Drawing pixels/spans at 8bpp or 16bpp is slow; choosing 8bpp vs 16bpp; uploading a RAM frame | **pcfx-fast-pixels**, then pcfx-3d-rasterizer |
+| A ground / floor / road / sea plane under 3D (mode-7 style), or a software floor is too slow | **pcfx-affine-floor** |
+| A model from another game or a DCC export (rip, COLLADA, glTF) must run on PC-FX; bones vs vertex animation; animation RAM too big | **pcfx-model-conversion**, then pcfx-character-animation |
 | Hidden libc/libgcc calls, software divide helpers, timer/IRQ overhead | **pcfx-freestanding-runtime** |
 
 ### Other
@@ -93,11 +103,16 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 ### Cross-cutting rules that catch most bugs
 
 1. **Profile before optimizing.** Every unprofiled guess made here was wrong.
-   Multiplies are cheap on this machine; *compares* and *port reads* are expensive.
+   Multiplies are rarely the problem (13 clocks; a fully optimised renderer still spends
+   ~13% of its cycles in `mul`, as a floor); *compares*, taken branches, *port reads* and
+   KRAM writes into a fetched bank are expensive.
+   Dense KING KRAM data writes can add hardware backpressure beyond the emulator's OUT
+   opcode cost.
 2. **A clean emulator run does not prove hardware correctness** — and for timing bugs
    it proves nothing at all. See pcfx-emulator-testing §7.
-3. **No floats in a performance-critical renderer.** There is no FPU; a `float` links
-   soft-float and can evict the hot loop from a 1 KB cache. For a strict no-runtime
+3. **No floats in a performance-critical renderer.** The V810's FPU exists but is slow
+   (`mulf.s` 8–30 clk); `double` is soft-float and can evict the hot loop from the 1 KB
+   cache. Float only in cold code or unusual ports ([pcfx-fixed-point] §1). For a strict no-runtime
    target, also audit the final map/ELF with **pcfx-freestanding-runtime**.
 4. **Vertical blanking is raster 262 and 0..21**, not `>= 240`. Anything timing
    sensitive goes there and nowhere else.
@@ -117,8 +132,8 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | Module | Covers | Ships |
 |---|---|---|
 | `pcfx-bringup` | toolchain, linker script, crt0, disc build, working template | `template/` |
-| `pcfx-3d-pipeline` | verified 60 fps rotating-cube template, the two black-screen traps, page flipping, on-target verification | `template/` |
-| `pcfx-3d-rasterizer` | span/column kernels in C and V810 asm, DRAM-page load clustering, edge stepping without divides, clipping | |
+| `pcfx-3d-pipeline` | verified cube template in the FE_game shape (16bpp RAM frame, row-extent uploads, per-field KING IRQ; 240p 60 fps, 480i 30 matched pairs/s), the black-screen and `memset` traps, interlace, `make bench`, host oracle | `template/` |
+| `pcfx-3d-rasterizer` | where pixels go (RAM frame vs straight into KRAM), FE_game's field-aware 16bpp renderer (near-to-far mask, 480-row pair raster, setup passes, uploads, measured history), span kernels in C and V810 asm, DRAM-page clustering, clipping | |
 | `pcfx-3d-from-scratch` | output contract, renderer class, asset pipeline, frame chain, bring-up gates | |
 | `pcfx-self-improve` | the agent loop: ground truth, profile routing, brute force, vision checks, honest reporting | |
 | `pcfx-cd-assets` | LBA mechanism, CD→RAM/KRAM, DMA vs PIO, RAM budget | |
@@ -137,15 +152,18 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | `pcfx-liberis-port` | liberis → libpcfx mapping, non-equivalent calls (VDC CR, KRAM pages, SCSI teardown), header collisions, baseline-first porting | |
 | `pcfx-regression-triage` | worked-before/broken-now procedure: baseline, fresh emulator, hot-PC spin finding, map-based state, gated fix | |
 | `pcfx-emulator-testing` | pcfx-headless, boot delay, input files, what it can't prove | |
-| `pcfx-v810-performance` | instruction costs, icache, DRAM page, measured catalogue | |
-| `pcfx-v810-c` | GCC 4.9.4 C code generation, integer promotions and signedness, common code shapes, helpers, and a reproducible probe | `tests/` |
-| `pcfx-v810-cpu-model` | emulator cycle-model implementation, stalls, validation boundaries | |
+| `pcfx-v810-performance` | instruction costs, icache, DRAM page, measured catalogue, retail KRAM write backpressure | |
+| `pcfx-v810-c` | V810 clang C code generation, integer promotions and signedness, common code shapes, helpers, and a reproducible probe | `tests/` |
+| `pcfx-v810-cpu-model` | emulator cycle-model implementation, stalls, hardware/profiler boundaries | |
 | `pcfx-v810-profiling` | the profiler: CPI, icache, DRAM, flag stalls, hot PCs | |
 | `pcfx-optimize-loop` | build knobs, automated search, noise floor, recording results | `search.py` |
 | `pcfx-software-3d` | budgets, LOD, viewport, feasibility of a 3D design | |
 | `pcfx-character-8bpp` | one large textured mesh kept intact, native 256x240 affine packing, UV/atlas fidelity, conditional finite-state output streams, compact scheduling, outlines | |
 | `pcfx-character-animation` | any shared COLLADA base rig, influence-safe mesh, preserved root/body motion, manifest clips, PCA1 object-space animation, LZ4, CD DMA, viewer controls | |
 | `pcfx-freestanding-runtime` | no newlib/libgcc/soft-float/int64/software-div/IRQ-handler runtime; source and ELF audits | |
+| `pcfx-model-conversion` | rip/export → PC-FX pack: decimation, atlas, offline two-sided + depth bias, rigid-bone (matrix per bone) vs vertex-keyframe lerp animation, compression | |
+| `pcfx-affine-floor` | perspective floor via KING BG0 rotation + per-line timer IRQ: table math, minimal handler, phasing | |
+| `pcfx-fast-pixels` | 8bpp vs 16bpp by KRAM cost, byte order, span loop rules, magic division, memset trap, changed-row uploads | |
 | `pcfx-fixed-point` | 16.16 / 8.8, mul/div idioms, tables, conversion procedure | |
 | `pcfx-vision-assets` | looking at screenshots, asking the user for art | `describe_image.py` |
 
