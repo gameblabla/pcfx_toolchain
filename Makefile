@@ -5,8 +5,8 @@ help:
 		'PC-FX toolkit targets:' \
 		'  doctor       check dependencies and optional BIOS/toolchain state' \
 		'  host-tools   build original and large-game host tools' \
-		'  toolchain    install V810_GCC into toolchain/ or build it with --build' \
-		'  sdk          build libpcfx and install the SDK' \
+		'  toolchain    install V810 LLVM + newlib sysroot into toolchain/ (see scripts/build-toolchain.sh)' \
+		'  sdk          build libgamefx (+ libpcfx for Doom), install the SDK' \
 		'  headless     build pcfx-headless and pcfx-headless-prof' \
 		'  all          host-tools + toolchain + sdk + headless' \
 		'  release      package the current source and bundled binaries' \

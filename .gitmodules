@@ -18,3 +18,6 @@
 	path = vendor/pcfx_rainbow_mp2_adpcm
 	url = https://github.com/gameblabla/pcfx_rainbow_mp2
 	branch = simp
+[submodule "vendor/libgamefx"]
+	path = vendor/libgamefx
+	url = https://github.com/gameblabla/libgamefx.git

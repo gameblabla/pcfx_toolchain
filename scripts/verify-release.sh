@@ -34,7 +34,7 @@ echo "VERIFY  PCFX_Skills paths and copied-folder metadata passed"
 for required_path in \
     "$PCFX_REPO_ROOT/.gitmodules" \
     "$PCFX_REPO_ROOT/PCFX_Skills/SKILLS.md" \
-    "$PCFX_REPO_ROOT/vendor/libpcfx/ldscripts/v810.x" \
+    "$PCFX_REPO_ROOT/vendor/libgamefx/ldscripts/v810.x" \
     "$PCFX_REPO_ROOT/vendor/pcfxemu/Makefile.headless" \
     "$PCFX_REPO_ROOT/tools/large-game/pcfxtools/pcfx-cdlink.c"; do
     [[ -e "$required_path" ]] || pcfx_die "missing required path: $required_path"
@@ -44,8 +44,8 @@ git -C "$PCFX_REPO_ROOT" submodule status
 echo "VERIFY  repository structure and shell/Python syntax passed"
 
 if [[ "$(uname -s)" == "Linux" && "$(uname -m)" == "x86_64" &&
-      -x "$PCFX_TOOLCHAIN_DIR/v810-gcc/bin/v810-gcc" ]]; then
-    echo "VERIFY  Linux x86_64 V810 toolchain present"
+      -x "$PCFX_TOOLCHAIN_DIR/v810-llvm/bin/clang" ]]; then
+    echo "VERIFY  Linux x86_64 V810 LLVM toolchain present"
 fi
 
 if [[ -n "${1:-}" ]]; then
@@ -59,10 +59,14 @@ if [[ -n "${1:-}" ]]; then
         pcfx_die "release archive appears to contain a BIOS-like file"
     fi
     if [[ "$(uname -s)" == "Linux" && "$(uname -m)" == "x86_64" &&
-          -x "$PCFX_TOOLCHAIN_DIR/v810-gcc/bin/v810-gcc" ]]; then
-        if ! tar -tzf "$archive_path" | rg -Fx './toolchain/v810-gcc/bin/v810-gcc' >/dev/null; then
-            pcfx_die "release archive is missing the Linux V810 toolchain"
-        fi
+          -x "$PCFX_TOOLCHAIN_DIR/v810-llvm/bin/clang" ]]; then
+        listing="$(tar -tzf "$archive_path")"
+        for needed in toolchain/v810-llvm/bin/clang toolchain/v810-llvm/bin/ld.lld \
+                      toolchain/v810-sysroot/lib/libc.a toolchain/v810-sysroot/lib/libgcc.a; do
+            if ! rg -q "^(\./)?$needed\$" <<<"$listing"; then
+                pcfx_die "release archive is missing $needed"
+            fi
+        done
     fi
     echo "VERIFY  release archive readable and BIOS scan passed: $archive_path"
 fi

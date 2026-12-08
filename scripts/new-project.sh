@@ -15,6 +15,10 @@ mkdir -p "$project_path"
 cp -a "$PCFX_REPO_ROOT/examples/hello/." "$project_path/"
 cat > "$project_path/TOOLKIT_ORIGIN.txt" <<EOF
 Generated from pcfx_toolchain/examples/hello.
-Set V810_GCC, LIBPCFX, and CDLINK as needed, then run: make cd
+Set PCFX_TOOLKIT_ROOT (or V810_LLVM, V810_SYSROOT, LIBGAMEFX and CDLINK) as needed,
+then run: make cd
 EOF
+# Out-of-tree projects find the toolkit through PCFX_TOOLKIT_ROOT.
+sed -i "s|^PCFX_TOOLKIT_ROOT ?= \$(abspath ../..)|PCFX_TOOLKIT_ROOT ?= $PCFX_REPO_ROOT|" \
+    "$project_path/Makefile"
 echo "created $project_path"

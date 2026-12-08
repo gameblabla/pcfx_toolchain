@@ -42,6 +42,7 @@ vendor/pcfxemu/pcfx-headless
 vendor/pcfxemu/pcfx-headless-prof
 
 # SDK build products when building in place.
+vendor/libgamefx/build/
 vendor/libpcfx/src/*.o
 vendor/libpcfx/libpcfx.a
 vendor/libpcfx/examples/**/build/

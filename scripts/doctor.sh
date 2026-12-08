@@ -17,7 +17,7 @@ for command_name in git make gcc python3 tar sha256sum; do
     fi
 done
 
-for dependency_path in vendor/v810-gcc vendor/libpcfx vendor/pcfxtools vendor/pcfxemu vendor/doompcfx; do
+for dependency_path in vendor/libgamefx vendor/libpcfx vendor/pcfxtools vendor/pcfxemu vendor/doompcfx; do
     if pcfx_submodule_ready "$PCFX_REPO_ROOT/$dependency_path"; then
         echo "ok      $dependency_path populated"
     else
@@ -26,11 +26,16 @@ for dependency_path in vendor/v810-gcc vendor/libpcfx vendor/pcfxtools vendor/pc
     fi
 done
 
-if toolchain_path="$(pcfx_find_toolchain || true)"; then
-    echo "ok      V810_GCC: $toolchain_path"
-    "$toolchain_path/bin/v810-gcc" --version | head -1
+if toolchain_path="$(pcfx_find_toolchain)"; then
+    echo "ok      V810_LLVM: $toolchain_path"
+    "$toolchain_path/bin/clang" --version | head -1
 else
-    echo "warn    V810_GCC: not found (host-only checks still work)"
+    echo "warn    V810_LLVM: not found (host-only checks still work; run scripts/build-toolchain.sh)"
+fi
+if sysroot_path="$(pcfx_find_sysroot)"; then
+    echo "ok      V810_SYSROOT: $sysroot_path"
+else
+    echo "warn    V810_SYSROOT (newlib/libgcc): not found (run scripts/build-toolchain.sh)"
 fi
 
 if [[ -x "$PCFX_BIN_DIR/pcfx-headless" ]]; then
@@ -50,7 +55,7 @@ else
 fi
 
 if [[ "$STRICT" -eq 1 ]]; then
-    if ! pcfx_find_toolchain >/dev/null 2>&1; then
+    if ! pcfx_find_toolchain >/dev/null 2>&1 || ! pcfx_find_sysroot >/dev/null 2>&1; then
         pcfx_die "doctor found required setup errors"
     fi
 fi
