@@ -339,6 +339,30 @@ field-count histogram is what the player sees, and it is quantized to 60/N (see
   renderers, also freeze a pose and independently recompute the expected front-facing
   primitive count from dumped projected vertices; require it to equal submitted faces.
 
+## 8. Per-instruction cycle trace and offline replay (`make ktrace`, `make kwait`)
+
+The bucket profiler above sums cycles per 32 bytes. For a per-instruction account, and for the CPU's stalls at KING
+writes, record a cycle trace (a pcfxemu profiler build with `V810_KTRACE_OUT`, pcfxemu 317f2c6+) and replay it with
+`tools/v810sim` (README there):
+
+```sh
+make ktrace KTRACE_AT=3000 KTRACE_FIELDS=4 KTRACE_ARGS="--pad SELECT"    # PCFX_HEADLESS_PROF=.../pcfx-headless-prof
+make kwait KWAIT_ARGS="--annotate myloop --try-uncached 4" KWAIT_SIM="--latch 16"
+```
+
+- The replay must print `identity: ... (exact)`: it reproduces the emulator's clock instruction for instruction before
+  it reports anything. Every cycle then has an owner: fetch (refill / cache-off), flag stall, KRAM-latch stall, other
+  KING-bus waits, loads behind I/O writes, DRAM page changes, DRAM write queue.
+- **KING writes:** per write instruction, the CPU's stall at it (the two-deep I/O write queue full behind the KRAM latch),
+  the cycles since the previous KRAM write, the latch's hold and its idle time. The stall is the free time: independent
+  work up to that many cycles placed before the write costs nothing. Example (pcfx_xeno roam, 2026-12-11): 32% of all
+  cycles were stalls in libgamefx's `king_kram_write_n` (4 loads, 4 back-to-back `out.h`, 12.5 clk a word, ~6.9 stalled).
+- **What-ifs** (everything else as recorded): `--latch N` (the KRAM latch: 12 clk idle in pcfxemu, 11.4 measured on a
+  console), `--uncached LO-HI` (code fetched cache-off), `--no-flag LO-HI|all`, `--no-kwait`. Cache-off does not pay for a
+  KING-write loop: pcfxemu's console fit charges 6 clk for a code word fetched right after an I/O access.
+- Emulator model only: a replay of pcfxemu, not retail timing; the latch's hold depends on the raster position, so
+  what-ifs that move writes far are approximate.
+
 ## Related
 
 [pcfx-v810-performance] for the cost model and the catalogue of what worked ·

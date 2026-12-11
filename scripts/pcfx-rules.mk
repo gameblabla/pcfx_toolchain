@@ -31,11 +31,18 @@
 #   ICACHE_AT       trace start fields for `make icache`, after the
 #                   program is running (the BIOS boot takes ~1700)   (2000)
 #   ICACHE_FIELDS, ICACHE_SECONDS, ICACHE_ARGS (extra layout.py args, e.g. --validate)
+#   KTRACE_AT       first field of the `make ktrace` cycle trace      (2000)
+#   KTRACE_FIELDS   fields traced (~2.7 MB each)                    (4)
+#   KTRACE_ARGS     extra emulator arguments for the trace, e.g. --pad SELECT
+#   KWAIT_ARGS      v810sim.py options for `make kwait`, e.g. --annotate myloop --try-uncached 4
+#   KWAIT_SIM       v810sim.c what-if options, e.g. --latch 16, --uncached 8000-8400, --no-flag all
+#   PCFX_HEADLESS_PROF  profiler emulator with V810_KTRACE_OUT (pcfxemu 317f2c6+; default toolchain/bin)
 #   PCFX_LOOP_IDIOM 1: let clang turn loops into memset/memcpy calls (off by default)
 #   FX_CATALOG      scene catalog for the check loop (fx.txt); FX_SEL scenes (all)
 #
 # Targets: all (default: cd, or the program with DISC=none), boot, cd, huexe, run,
-#   icache (trace the disc and write $(ICACHE_LAYOUT)), icache-eval, clean,
+#   icache (trace the disc and write $(ICACHE_LAYOUT)), icache-eval,
+#   ktrace (cycle trace of the disc), kwait (replay it: KING write stalls, fetch, flag stalls, what-ifs), clean,
 #   fx-check / fx-bless / fx-list / fx-look SCENE=name / fx-anim SCENE=name: the headless
 #   check loop (scripts/pcfx-fx.py; scenes in $(FX_CATALOG); any video mode incl. 480i, 1024x480).
 
@@ -203,6 +210,25 @@ icache-eval:
 	$(PYTHON) -I $(PCFX_TOOLKIT_ROOT)/tools/icache/layout.py --eval \
 	  $(foreach at,$(ICACHE_AT),--in $(BUILD)/icache/program.map:$(BUILD)/icache/t$(at).bin) \
 	  $(if $(wildcard $(ICACHE_LAYOUT)),--check-ld $(BUILD)/icache.ld)
+
+# ------------------------------------------------------------------- cycle trace / KING write stalls
+# `make ktrace` records every instruction of fields KTRACE_AT.. in a profiler build of pcfxemu (with the ELF of the build that
+# made the disc); `make kwait` replays it offline: where the cycles go, the CPU stalls between KING writes, and what-ifs
+# (tools/v810sim/README.md). Emulator model only, not retail hardware timing.
+KTRACE_AT       ?= 2000
+KTRACE_FIELDS   ?= 4
+KTRACE_ARGS     ?=
+KWAIT_ARGS      ?=
+KWAIT_SIM       ?=
+.PHONY: ktrace kwait
+ktrace: cd
+	$(PCFX_TOOLKIT_ROOT)/tools/v810sim/ktrace.sh $(abspath $(DISC_CUE)) $(BUILD)/ktrace/trace.kt $(KTRACE_AT) $(KTRACE_FIELDS) $(KTRACE_ARGS)
+	cp $(ELF) $(BUILD)/ktrace/program.elf
+
+kwait:
+	@[ -f $(BUILD)/ktrace/trace.kt ] || { echo "no trace: make ktrace first"; exit 1; }
+	V810_LLVM=$(V810_LLVM) $(PYTHON) -I $(PCFX_TOOLKIT_ROOT)/tools/v810sim/v810sim.py $(BUILD)/ktrace/trace.kt \
+	  --elf $(BUILD)/ktrace/program.elf $(KWAIT_ARGS) $(if $(KWAIT_SIM),-- $(KWAIT_SIM))
 
 clean::
 	rm -rf $(BUILD)

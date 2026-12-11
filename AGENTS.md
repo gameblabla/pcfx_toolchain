@@ -77,7 +77,8 @@ with `--target=v810-unknown-pcfx` and `ld.lld`. The `pcfx` target keeps the v810
 calling convention and leading-`_` symbol names, so it links against `libgamefx` (built
 with clang by `scripts/build-sdk.sh`) and a small newlib/libgcc sysroot built by
 v810-gcc. Project Makefiles include `scripts/pcfx-rules.mk` (the common build rules every
-example uses; `make icache` trains an instruction-cache layout, see `tools/icache/README.md`),
+example uses; `make icache` trains an instruction-cache layout, see `tools/icache/README.md`; `make ktrace` / `make kwait`
+replay a cycle trace for KING-write stalls and what-ifs, see `tools/v810sim/README.md`),
 which includes `scripts/pcfx-toolchain.mk`, which defines `CC`,
 `AS`, `LD`, `OBJCOPY`, `PCFX_CFLAGS`, `PCFX_LDFLAGS` and `PCFX_LIBS`
 (`-mllvm -v810-sda-threshold=256` replaces GCC's `-msda=256`).
