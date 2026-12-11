@@ -93,13 +93,13 @@ At the dense measured rate, merely clearing a 30,720-word 256×240 8bpp page cos
 60 Hz field. Minimize KRAM output words, avoid full-page clears, and use work between
 stores where the data dependencies allow it.
 
-There is an unresolved model discrepancy. `vendor/pcfxemu/mednafen/pcfx/king.c` models
-a write-latch interval of about 16 V810 clocks for dense back-to-back writes, plus a
-separate display-microprogram contention estimate. The direct idle-bank probe above
-measured about 11.4 clocks for its dense stream. Do not present the emulator's 16-clock
-setting as a direct measurement from this probe, or silently apply the probe's rate to
-display-contended writes. A note also reports `3dtankdemo` at 18–19 fps on hardware vs
-about 60 in Mednafen; its setup is not documented well enough to use as a general
+Emulator model (DoomPCFX pcfxemu `mednafen/pcfx/king.c`, 2026-12): a KRAM write holds the latch **12 clk** with no BG
+fetch on its bank (fitted to the FE_game KRAM lab, 566 ns dense in the vertical blank, 2026-11-29; older notes and builds
+said ~16), longer while the BGs fetch from that bank; the I/O write queue is two deep, so the CPU stalls at the write two
+behind. The idle-bank probe above measured 11.4 clk; the two agree within the probes' spread. "16 clk a write" is the old
+emulator value, not a measurement. `tools/v810sim` replays a trace with `--latch N` to show what a different latch would
+cost (pcfx_xeno roam, one picture: 16 clk +1.2%, 11 clk -0.3% against the recorded ~12). A note also reports `3dtankdemo` at 18–19 fps on
+hardware vs about 60 in Mednafen; its setup is not documented well enough to use as a general
 benchmark, and the notes do not isolate KRAM writes as the cause of that gap. It is a
 reason to measure KRAM-output-heavy renderers on hardware rather than trust emulator
 frame rate alone.

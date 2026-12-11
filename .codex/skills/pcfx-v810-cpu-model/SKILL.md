@@ -217,8 +217,9 @@ measuring a hardware-bound renderer.
 - **KING KRAM writes:** `vendor/pcfxemu/mednafen/pcfx/king.c` models a write latch that
   releases the CPU until the halfword drains, plus an estimated display-microprogram
   contention cost. A separate 2026-10-14 retail-hardware probe measured cached dense
-  writes at 530–533 ns/word, about 11.4 V810 clocks, with display work idle. This
-  disagrees with the emulator's nominal roughly 16-clock back-to-back latch interval.
+  writes at 530–533 ns/word, about 11.4 V810 clocks, with display work idle. The current
+  emulator holds the latch 12 clk on an idle bank (FE_game KRAM lab fit, 566 ns in the
+  vertical blank; builds before 2026-11 used ~16), more while the BGs fetch from that bank.
   The direct probe is better isolated for its tested workload, but does not settle
   display-contended writes, exact READY timing, or every loop shape. Keep both facts
   visible; do not silently pick the emulator value as hardware truth. Protocol and
