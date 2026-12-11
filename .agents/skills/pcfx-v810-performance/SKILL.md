@@ -93,7 +93,7 @@ At the dense measured rate, merely clearing a 30,720-word 256×240 8bpp page cos
 60 Hz field. Minimize KRAM output words, avoid full-page clears, and use work between
 stores where the data dependencies allow it.
 
-Emulator model (DoomPCFX pcfxemu `mednafen/pcfx/king.c`, 2026-12): a KRAM write holds the latch **12 clk** with no BG
+Emulator model (`vendor/pcfxemu` `mednafen/pcfx/king.c`, 2026-12): a KRAM write holds the latch **12 clk** with no BG
 fetch on its bank (fitted to the FE_game KRAM lab, 566 ns dense in the vertical blank, 2026-11-29; older notes and builds
 said ~16), longer while the BGs fetch from that bank; the I/O write queue is two deep, so the CPU stalls at the write two
 behind. The idle-bank probe above measured 11.4 clk; the two agree within the probes' spread. "16 clk a write" is the old
