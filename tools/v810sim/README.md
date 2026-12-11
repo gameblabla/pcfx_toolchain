@@ -24,6 +24,13 @@ python3 -I tools/v810sim/v810sim.py build/game.kt --elf build/game.elf \
     --annotate king_kram_write_n --try-uncached 4 -- --latch 16
 ```
 
+Two more reports cover the other usual targets:
+- `--pages N` (DRAM pages): the N largest page conflicts. Each row is who changed the open 2 KB page (code fetch, load or
+  store, the function, the data symbol or function in the page) and who had opened it before. That names the two arrays,
+  or the code and data, that ping-pong.
+- `ld-solo` column (load pairing): loads not right behind another load or a `mul`/`div`. Each pays 1 issue clk more than
+  a paired one, so the column is what clustering loads could save (in compiled C, a scheduler change; in assembly, by hand).
+
 `v810sim.py` builds `v810sim.c` on first use (`~/.cache/v810sim`) and needs llvm-nm and llvm-objdump (`V810_LLVM`). It
 prints the replay summary, functions by cycles with their stall columns (and the what-if column), the KING-writing
 functions with each write instruction, `--annotate`d disassembly with per-instruction cycles and stalls, and
@@ -56,5 +63,10 @@ before it: read the per-function columns, not just the total. A replay of pcfxem
   cycles stalled there: pick the window to match the question (`make kwait` over a whole picture for the budget).
 - A loop of KING writes does not gain from running cache-off: pcfxemu's console fit charges 6 clk for a code word
   fetched right after an I/O access, and 1 after a RAM access. `king_kram_write_n` cache-off: +447 K cycles a picture (+2.1%; +190 K with a 16-clk latch, which hides more of it).
-- All flag stalls removed: -1.5% (the compiler's pass already hides most of them).
+- All flag stalls removed: -1.5% (the compiler's pass already hides most; what is left in compiled C is mostly `cmp`/`add`
+  right before a branch with only flag-writing ALU work above it, e.g. pfxr.c's rows_fill / rows_flat / rows_solid 125 K).
+- DRAM page conflicts (`--pages`): the rasterizer's frame stores (`g_fb`) against the `g_wytab` loads (pfxr_flat_body
+  85 K CPU cycles, plus the stores' own changes on the write queue), `g_s` against itself (a struct over several pages:
+  pfxr_fetch_v810, roam_cull_v810, pfxr_cull_*), the stack page against `g_went` / `g_s` in pfxr_draw_v810.
+- Unpaired loads: 877 K a picture (4.1%) at most, mostly in hand assembly.
 - KRAM latch 16 clk instead of the recorded ~12: +260 K cycles a picture (+1.2%); 11 clk: -67 K.

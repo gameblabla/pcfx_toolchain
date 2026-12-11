@@ -7,6 +7,8 @@
   --king N            KING-writing functions listed, with their write instructions (default 8)
   --annotate F[,F]    disassembly of these functions with per-instruction cycles and stalls (name with or without the leading _)
   --try-uncached N    replay once per KING-writing function (the top N by KING-bus writes) with that function fetched cache-off
+  --pages N           the N largest DRAM page conflicts: who changed the page (code fetch / load / store, function, data
+                      symbol of the page) against who had opened it
   --csv FILE          keep the per-address table
   --sim PATH          the v810sim binary (default: built from v810sim.c next to this script into ~/.cache/v810sim)
 
@@ -106,6 +108,28 @@ def by_function(rows, sym):
     return fn
 
 
+def data_symbols(elf):
+    out = subprocess.check_output([llvm_tool('llvm-nm'), '-n', '-S', '--defined-only', elf], text=True)
+    syms = []
+    for l in out.splitlines():
+        p = l.split()
+        if len(p) == 4 and p[2] in 'dDbBrRsSgG':
+            syms.append((int(p[0], 16), int(p[0], 16) + max(int(p[1], 16), 1), p[3]))
+    syms.sort()
+    return syms
+
+
+def page_name(page, kind, sym, dsyms):
+    """what lives in the 2 KB page: the function (code) or the data symbols overlapping it"""
+    if kind == 0:
+        return 'code ' + sym.name(page)
+    names = [n for a, e, n in dsyms if a < page + 2048 and e > page]
+    if not names:
+        return 'page %06x' % page
+    big = max(((min(e, page + 2048) - max(a, page), n) for a, e, n in dsyms if a < page + 2048 and e > page))[1]
+    return big + ('' if len(names) == 1 else ' (+%d)' % (len(names) - 1))
+
+
 def disasm(elf, lo, hi):
     out = subprocess.check_output([llvm_tool('llvm-objdump'), '-d', '--no-show-raw-insn', '--start-address=0x%x' % lo,
                                    '--stop-address=0x%x' % hi, elf], text=True)
@@ -131,6 +155,7 @@ def main():
     ap.add_argument('--annotate', default='')
     ap.add_argument('--try-uncached', type=int, default=0)
     ap.add_argument('--csv')
+    ap.add_argument('--pages', type=int, default=0)
     ap.add_argument('--sim')
     a = ap.parse_args(argv)
 
@@ -138,7 +163,8 @@ def main():
     sym = Sym(symbols(a.elf))
     tmp = tempfile.mkdtemp(prefix='v810sim.')
     csvf = a.csv or os.path.join(tmp, 'pc.csv')
-    out = run_sim(sim, a.trace, extra, csvf)
+    pagef = os.path.join(tmp, 'pages.csv')
+    out = run_sim(sim, a.trace, extra + (['--pages', pagef] if a.pages else []), csvf)
     sys.stdout.write(out)
     m = re.search(r'fields (\d+)\.\.(\d+)', out)
     fields = int(m.group(2)) - int(m.group(1)) + 1 if m else 1
@@ -147,14 +173,15 @@ def main():
     fn = by_function(rows, sym)
     total = sum(d['cycles'] for d in fn.values()) or 1
 
-    print('\nFunctions by cycles (a field = /%d; stall columns are cycles in the function):' % fields)
-    hdr = '%-30s %9s %6s %7s %6s %6s %8s %7s %6s %6s' % ('function', 'cycles', '%', 'fetch', 'flag', 'dram', 'kram-st', 'kbus-w', 'ld-w', 'dramq')
+    print('\nFunctions by cycles (a field = /%d; stall columns are cycles in the function; dram = page changes of loads (a fetch\'s are'
+          ' in fetch); ld-solo = loads not right after a load or mul/div, 1 clk each that clustering could save):' % fields)
+    hdr = '%-30s %9s %6s %7s %6s %6s %8s %7s %6s %6s %7s' % ('function', 'cycles', '%', 'fetch', 'flag', 'dram', 'kram-st', 'kbus-w', 'ld-w', 'dramq', 'ld-solo')
     if what:
         hdr += ' %10s %8s' % ('what-if', 'change')
     print(hdr)
     for n, d in sorted(fn.items(), key=lambda kv: -kv[1]['cycles'])[:a.top]:
-        l = '%-30s %9d %6.2f %7d %6d %6d %8d %7d %6d %6d' % (n[:30], d['cycles'], 100.0 * d['cycles'] / total, d['fetch'], d['flag'],
-                                                         d['dram_pen'], d['kram_stall'], d['kbus_wait'], d['ld_wait'], d['dram_queue'])
+        l = '%-30s %9d %6.2f %7d %6d %6d %8d %7d %6d %6d %7d' % (n[:30], d['cycles'], 100.0 * d['cycles'] / total, d['fetch'], d['flag'],
+                                                         d['dram_pen'], d['kram_stall'], d['kbus_wait'], d['ld_wait'], d['dram_queue'], d['ld_solo'])
         if what:
             l += ' %10d %+8d' % (d['new_cycles'], d['new_cycles'] - d['cycles'])
         print(l)
@@ -196,6 +223,26 @@ def main():
                     print('  %08x %-34s %8d %8d %7.2f %7.2f %7.2f' % (pc, ins.get(pc, '?')[:34], r['count'], st, st / w,
                                                                  r['kram_gap'] / wi if r['kram_writes'] else 0,
                                                                  r['kram_slack'] / wi if r['kram_writes'] else 0))
+
+    if a.pages:
+        dsyms = data_symbols(a.elf)
+        kn = ('fetch', 'load', 'store')
+        agg = {}
+        with open(pagef) as f:
+            for d in csv.DictReader(f):
+                pc = -1 if d['pc'].startswith('-') else int(d['pc'], 16)
+                ppc = -1 if d['prev_pc'].startswith('-') else int(d['prev_pc'], 16)
+                k, pk = int(d['kind']), int(d['prev_kind'])
+                key = (sym.name(pc), k, page_name(int(d['page'], 16), k, sym, dsyms), sym.name(ppc), pk,
+                       page_name(int(d['prev_page'], 16), pk, sym, dsyms))
+                agg[key] = agg.get(key, 0) + int(d['count'])
+        cpu = sum(c for key, c in agg.items() if key[1] != 2)
+        print('\nDRAM page conflicts (2 KB pages, one open at a time; 3 clk each, on the CPU for a fetch or load, on the posted write for a'
+              ' store): %d page changes charged to the CPU = %d cycles' % (cpu, 3 * cpu))
+        print('%9s %8s  %-26s %-5s %-30s <- %-26s %-5s %s' % ('changes', 'cycles', 'by function', 'kind', 'page', 'opened by', 'kind', 'page'))
+        for key, c in sorted(agg.items(), key=lambda kv: -kv[1])[:a.pages]:
+            print('%9d %8d  %-26s %-5s %-30s <- %-26s %-5s %s' % (c, 3 * c if key[1] != 2 else 0, key[0][:26], kn[key[1]], key[2][:30],
+                                                                key[3][:26], kn[key[4]], key[5]))
 
     for name in [x for x in a.annotate.split(',') if x]:
         s = sym.find(name)

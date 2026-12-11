@@ -361,6 +361,8 @@ make kwait KWAIT_ARGS="--annotate myloop --try-uncached 4" KWAIT_SIM="--latch 16
 - **What-ifs** (everything else as recorded): `--latch N` (the KRAM latch: 12 clk idle in pcfxemu, 11.4 measured on a
   console), `--uncached LO-HI` (code fetched cache-off), `--no-flag LO-HI|all`, `--no-kwait`. Cache-off does not pay for a
   KING-write loop: pcfxemu's console fit charges 6 clk for a code word fetched right after an I/O access.
+- `--pages N`: the DRAM page conflicts, as the instruction that changed the page against the one that had opened it,
+  with the data symbols of both pages. `ld-solo`: loads that miss load pairing (1 clk each that clustering would save).
 - Emulator model only: a replay of pcfxemu, not retail timing; the latch's hold depends on the raster position, so
   what-ifs that move writes far are approximate.
 
