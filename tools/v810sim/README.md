@@ -48,10 +48,13 @@ before it: read the per-function columns, not just the total. A replay of pcfxem
 
 ## Findings so far (pcfx_xeno, 2026-12-11)
 
-- roam (fields 3000..3003): 32% of all cycles (114 K a field) are CPU stalls at KRAM writes. libgamefx's
-  `king_kram_write_n` (4 loads, 4 back-to-back `out.h`) uploads 16.6 K words a field from the field interrupt at 12.5 clk
-  a word and waits ~6.9 clk at each.
+- roam, 60 fields from 3000 (about one picture, 21.5 M cycles): DRAM page changes 11.1% of all cycles (the rasterizer:
+  `pfxr_fill_body` 0.70 M, `pfxr_fetch_v810` 0.26 M), fetch 2.9%, KRAM-write stalls 2.1%, flag stalls 1.5%, DRAM write
+  queue 0.6%.
+- The picture upload is a burst: libgamefx's `king_kram_write_n` (4 loads, 4 back-to-back `out.h`) writes 66 K words from
+  the field interrupt at 12.5 clk a word and waits ~6.9 clk at each. A 4-field window that catches it shows 32% of its
+  cycles stalled there: pick the window to match the question (`make kwait` over a whole picture for the budget).
 - A loop of KING writes does not gain from running cache-off: pcfxemu's console fit charges 6 clk for a code word
-  fetched right after an I/O access, and 1 after a RAM access. `king_kram_write_n` cache-off: +190 K cycles over 4 fields.
-- All flag stalls removed: -1.3% in roam (the compiler's pass already hides most of them).
-- KRAM latch 16 clk instead of the recorded ~12: roam +18%; 11 clk: -4.7%.
+  fetched right after an I/O access, and 1 after a RAM access. `king_kram_write_n` cache-off: +447 K cycles a picture (+2.1%; +190 K with a 16-clk latch, which hides more of it).
+- All flag stalls removed: -1.5% (the compiler's pass already hides most of them).
+- KRAM latch 16 clk instead of the recorded ~12: +260 K cycles a picture (+1.2%); 11 clk: -67 K.

@@ -355,8 +355,9 @@ make kwait KWAIT_ARGS="--annotate myloop --try-uncached 4" KWAIT_SIM="--latch 16
   KING-bus waits, loads behind I/O writes, DRAM page changes, DRAM write queue.
 - **KING writes:** per write instruction, the CPU's stall at it (the two-deep I/O write queue full behind the KRAM latch),
   the cycles since the previous KRAM write, the latch's hold and its idle time. The stall is the free time: independent
-  work up to that many cycles placed before the write costs nothing. Example (pcfx_xeno roam, 2026-12-11): 32% of all
-  cycles were stalls in libgamefx's `king_kram_write_n` (4 loads, 4 back-to-back `out.h`, 12.5 clk a word, ~6.9 stalled).
+  work up to that many cycles placed before the write costs nothing. Example (pcfx_xeno roam, 2026-12-11): the picture
+  upload, libgamefx's `king_kram_write_n` (4 loads, 4 back-to-back `out.h`), runs at 12.5 clk a word with ~6.9 stalled:
+  32% of a 4-field window that catches it, 2.1% over a whole picture (60 fields), where DRAM page changes are 11%.
 - **What-ifs** (everything else as recorded): `--latch N` (the KRAM latch: 12 clk idle in pcfxemu, 11.4 measured on a
   console), `--uncached LO-HI` (code fetched cache-off), `--no-flag LO-HI|all`, `--no-kwait`. Cache-off does not pay for a
   KING-write loop: pcfxemu's console fit charges 6 clk for a code word fetched right after an I/O access.

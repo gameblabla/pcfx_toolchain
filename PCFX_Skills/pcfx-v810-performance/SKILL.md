@@ -98,7 +98,7 @@ fetch on its bank (fitted to the FE_game KRAM lab, 566 ns dense in the vertical 
 said ~16), longer while the BGs fetch from that bank; the I/O write queue is two deep, so the CPU stalls at the write two
 behind. The idle-bank probe above measured 11.4 clk; the two agree within the probes' spread. "16 clk a write" is the old
 emulator value, not a measurement. `tools/v810sim` replays a trace with `--latch N` to show what a different latch would
-cost (pcfx_xeno roam: 16 clk +18%, 11 clk -4.7% against the recorded ~12). A note also reports `3dtankdemo` at 18–19 fps on
+cost (pcfx_xeno roam, one picture: 16 clk +1.2%, 11 clk -0.3% against the recorded ~12). A note also reports `3dtankdemo` at 18–19 fps on
 hardware vs about 60 in Mednafen; its setup is not documented well enough to use as a general
 benchmark, and the notes do not isolate KRAM writes as the cause of that gap. It is a
 reason to measure KRAM-output-heavy renderers on hardware rather than trust emulator
