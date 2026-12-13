@@ -56,10 +56,15 @@ trace's.
 - `--uncached LO-HI`: code fetched cache-off, as if CHCW's ICE were cleared around it. The fetch follows pcfxemu's
   4-word cache-off prefetch queue (v810_cpu.c `V810_RDOP`, FE_game hwtest6 page 4): the queue fills one word per
   FILLWORD + 2 clk while the last bus cycle was a fetch, a data access stops it, a word outside it starts a new queue
-  (+ UNC_WORD after a data access), a taken branch empties it. Checked against the emulator's own cache-off code: power-on
-  fields 0..1 of the roam disc, 0 of 90,199 cache-off instructions differ (all of them BIOS ROM; cache-off code in RAM
-  is not in any trace yet). Not modelled: bus holds during the fetch (`RAMHOLD`) and the cost of the CHCW writes
-  (`--unc-toggle`, default 2 clk each way). Only the range itself runs cache-off; its callees stay cached.
+  (+ UNC_WORD after a data access), a taken branch empties it. Each RAM fetch word first pays the once-a-line bus hold
+  (core.c `RAMHOLD`: 22 clk of every 1,365, mask 0x14C holds fetches, and a hold since the last DRAM cycle closes the open
+  page); the trace header carries the hold's phase and parameters and the queue's state at the first instruction (pcfxemu
+  2026-12-13; older traces: no hold, empty queue). Entering and leaving the range costs `--unc-toggle` clk each way
+  (default 17: pcfxemu charges 17 for an `ldsr` to CHCW, console hwtest4 page 2). Checked against the emulator's own
+  cache-off code: power-on fields 0..1 of the roam disc, 0 of 90,199 differ (BIOS ROM); a hello-based test disc that
+  clears CHCW's ICE in its main loop, fields 1200..1203, 0 of 309,993 differ (all from RAM; 1,161 without the hold, 3 with
+  an empty starting queue). Only the range itself runs cache-off; its callees stay cached. Not modelled: other code
+  the CHCW write would need around it (stsr / or / and).
 
 ## Identity status (2026-12-13)
 

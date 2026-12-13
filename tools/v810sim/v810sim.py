@@ -266,7 +266,7 @@ def main():
 
     if a.try_uncached:
         cand = sorted(kfn, key=lambda kv: -(kv[1]['kram_writes'] + kv[1]['kbus_writes']))[:a.try_uncached]
-        print('\nCache-off what-if per KING-writing function (that function fetched with the cache off, 2 clk per entry and exit):')
+        print('\nCache-off what-if per KING-writing function (that function fetched with the cache off, --unc-toggle clk per entry and exit, default 17: ldsr chcw):')
         print('%-30s %10s %10s %8s' % ('function', 'cycles', 'change', '%'))
         base = 0
         if extra:      # measure against the same what-if without the cache-off range
@@ -284,7 +284,7 @@ def main():
                 ch = int(m.group(1)) - base
                 print('%-30s %10d %+10d %+8.2f' % (n[:30], d['cycles'], ch, 100.0 * ch / total))
         print('(cache-off fetch: pcfxemu\'s 4-word prefetch queue (V810_RDOP), matched to the emulator\'s own cache-off code; a function'
-              ' only, its callees stay cached; CHCW toggles charged --unc-toggle clk; bus holds during the fetch not modelled)')
+              ' only, its callees stay cached; CHCW toggles charged --unc-toggle clk (default 17: ldsr chcw in pcfxemu); the once-a-line bus hold is applied to each fetch word)')
     if not a.csv:
         shutil.rmtree(tmp, ignore_errors=True)
 

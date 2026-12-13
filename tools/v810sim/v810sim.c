@@ -16,7 +16,7 @@
  * With a what-if it reruns the window with one thing changed, everything else as recorded, and reports the new clock:
  *   --latch / --latch-idle / --latch-add  the KRAM write latch;
  *   --uncached LO-HI   cache-off fetch of a code range, with pcfxemu's 4-word cache-off prefetch queue (V810_RDOP);
- *                      not modelled: bus holds during the fetch (RAMHOLD) and CHCW's own clk beyond --unc-toggle;
+ *                      each fetch word pays the once-a-line bus hold (RAMHOLD, from the header) and its page close;
  *   --no-flag LO-HI    no flag-use stalls;
  *   --no-agen LO-HI    no load-address waits;
  *   --no-kwait         no KING-bus waits (an upper bound for overlapping work with KING writes).
@@ -30,7 +30,7 @@
  *     --latch-idle N     only writes recorded at <= --idle-max clk (16) take N; contended ones keep theirs
  *     --latch-add N      add N clk to every write's latch time
  *     --uncached LO-HI   fetch the code in [LO,HI) (hex) with the cache off (as if CHCW's ICE were cleared around it)
- *     --unc-toggle C     clk charged each time execution enters or leaves an --uncached range (default 2: one ldsr each way)
+ *     --unc-toggle C     clk charged each time execution enters or leaves an --uncached range (default 17: pcfxemu's ldsr to CHCW, each way)
  *     --no-flag LO-HI    no flag-use stalls in [LO,HI) ("all" for everywhere)
  *     --no-agen LO-HI    no load-address waits in [LO,HI) ("all" for everywhere)
  *     --no-kwait         no KING-bus waits at all (an upper bound for overlapping work with KING writes)
@@ -59,6 +59,7 @@ typedef struct
 	uint32_t from_field, fields, rsv[2];
 	uint32_t tag[128];
 	uint8_t valid[128][2];
+	uint32_t uq_addr; int32_t uq_len, uq_busfree, uq_ts[4];   /* since 2026-12-13 (hdr_bytes >= sizeof): the cache-off queue, times relative */
 } kt_hdr_t;
 #pragma pack(push, 1)
 typedef struct { uint8_t type, op, nmem, fl; uint32_t pc, cyc; uint16_t ic, unc, flag, bt2, agen; int8_t areg, wreg; } kt_ins_t;
@@ -142,10 +143,21 @@ static void replay(const cfg_t *c, run_t *R, int identity)
 	const int IOR = H->kpar[1], SYSW = H->kpar[2], ISSUE = H->kpar[3];
 	const int IODRAIN = H->ppar[0], LDWIN = H->ppar[1], LDADJ = H->ppar[2], LDDRAIN = H->ppar[3];
 	int prev_unc = 0, prev_o6 = -1;
-	/* the cache-off prefetch queue (pcfxemu v810_unc_qaddr / _qlen / _qts / _busfree); empty at the window start */
+	/* the cache-off prefetch queue (pcfxemu v810_unc_qaddr / _qlen / _qts / _busfree): from the header, or empty (older traces) */
 	uint32_t uq_addr = ~0u; int uq_len = 0; int64_t uq_ts[4] = { 0, 0, 0, 0 }, uq_busfree = -(1LL << 40);
+	if(H->hdr_bytes >= sizeof(kt_hdr_t))
+	{
+		uq_addr = H->uq_addr; uq_len = H->uq_len; uq_busfree = H->uq_busfree;
+		for(int i = 0; i < 4; i++) uq_ts[i] = H->uq_ts[i];
+	}
 	/* the last two register writers (pcfxemu v810_wready_reg / _ts): the register, and when its value is ready */
 	int wr_reg[2] = { -1, -1 }; int64_t wr_ts[2] = { -(1LL << 40), -(1LL << 40) };
+	/* the once-a-line bus hold (core.c RAMHOLD / PCFX_BusHoldAt), from the header (pcfxemu 33304de+ with PCFX_KTBusHold; rsv[1] 0:
+	 * an older trace, no hold): a DRAM cycle in the first W clk of each 1365-clk line period waits for its end (code fetches only if
+	 * mask bit 8), and a hold since the last DRAM cycle closes the open page (close) */
+	const int HB_ON = (H->rsv[1] >> 31) & 1, HB_W = H->rsv[1] & 0xFF, HB_MASK = (H->rsv[1] >> 8) & 0xFFF, HB_CLOSE = (H->rsv[1] >> 20) & 1;
+	const int64_t HB_PH = H->rsv[0];
+	int64_t ram_last = -(1LL << 40);
 
 	size_t p = H->hdr_bytes;
 	while(p < TN)
@@ -197,7 +209,7 @@ static void replay(const cfg_t *c, run_t *R, int identity)
 							valid[wci][wsb] = 1;
 							if(wa < RAMSZ) PG_OPEN(pc, 0, wa)
 						}
-					fetch_m += f; R->refills++;
+					fetch_m += f; R->refills++; if(inram) ram_last = t + fetch_m;
 				}
 			}
 			else
@@ -210,7 +222,17 @@ static void replay(const cfg_t *c, run_t *R, int identity)
 				const uint32_t wa = a & ~3u;
 				int64_t ts = t + toggle + fetch_m;
 				const int64_t ts0 = ts;
-				#define FILLW(x_) ((x_) < RAMSZ ? (((x_) & ~2047u) != lpa ? 3 : 0) : 1 + 2 * ROMW)
+				/* one fetch word at tt_ (V810_FILLWORD): RAM pays RAMHOLD, then the page change; ROM its waits. Returns the word's end */
+				#define FILLAT(tt_, x_) ({ int64_t f_ = (tt_); \
+					if((x_) < RAMSZ) { \
+						if(HB_ON && HB_W > 0) { int64_t in_ = (HB_PH + f_) % 1365; if(in_ < 0) in_ += 1365; \
+							int64_t h_ = f_; if(in_ < HB_W) { h_ += HB_W - in_; in_ = HB_W; } \
+							if(HB_MASK & 8) { f_ = h_; } \
+							if(HB_CLOSE && ram_last < h_ - in_) { lpa = 1; } \
+							ram_last = f_; } \
+						if(((x_) & ~2047u) != lpa) f_ += 3; \
+					} else f_ += 1 + 2 * ROMW; \
+					f_ + 2; })
 				if(unc_word == ~0u) uq_len = 0;
 				if(uq_len > 0 && bus_data == 0)
 				{
@@ -218,7 +240,7 @@ static void replay(const cfg_t *c, run_t *R, int identity)
 					{
 						const uint32_t pa = uq_addr + 4u * (uint32_t)uq_len;
 						if(pa >= RAMSZ && pa < 0xFFF00000u) break;
-						const int64_t tt = uq_busfree + FILLW(pa) + 2;
+						const int64_t tt = FILLAT(uq_busfree, pa);
 						if(pa < RAMSZ) PG_OPEN(pc, 0, pa)
 						uq_ts[uq_len++] = tt; uq_busfree = tt;
 					}
@@ -236,13 +258,13 @@ static void replay(const cfg_t *c, run_t *R, int identity)
 				{
 					int64_t tt = ts > uq_busfree ? ts : uq_busfree;
 					if(bus_data) tt += UNC[bus_data];
-					tt += FILLW(wa) + 2;
+					tt = FILLAT(tt, wa);
 					if(inram) PG_OPEN(pc, 0, wa)
 					uq_addr = wa; uq_ts[0] = tt; uq_len = 1; uq_busfree = tt;
 					if(tt > ts) ts = tt;
 					bus_data = 0; R->uncw++;
 				}
-				#undef FILLW
+				#undef FILLAT
 				unc_word = wa;
 				fetch_m += ts - ts0;
 			}
@@ -297,7 +319,7 @@ static void replay(const cfg_t *c, run_t *R, int identity)
 				if(c->no_kwait) lw = 0;
 				/* the DRAM page change: the trace's (pcfxemu also closes the open page at each bus hold, RAMHOLD, which the replay
 				 * does not model: the model's own answer is counted in mism_pen). The access then opens its page, as the emulator does */
-				if(a->addr < 0x1000000u) { if(((a->addr & ~2047u) != lpa ? 3 : 0) != a->pen) R->mism_pen++; pn = a->pen; PG_OPEN(pc, 1, a->addr) }
+				if(a->addr < 0x1000000u) { if(((a->addr & ~2047u) != lpa ? 3 : 0) != a->pen) R->mism_pen++; pn = a->pen; PG_OPEN(pc, 1, a->addr) ram_last = ta; }
 				d = (lw - a->ldw) + (pn - a->pen);
 				if(identity && d) mbad = kind;
 				ldws += lw; pens += pn; dq += a->turn;
@@ -305,7 +327,7 @@ static void replay(const cfg_t *c, run_t *R, int identity)
 				break;
 			 }
 			 case KT_RAMW:
-				if(a->addr < 0x1000000u) PG_OPEN(pc, 2, a->addr)
+				if(a->addr < 0x1000000u) { PG_OPEN(pc, 2, a->addr) ram_last = ta; }
 				dq += a->stq; R->wpen += a->pen;
 				bus_data = 1;
 				break;
@@ -475,7 +497,7 @@ static void summary(const char *name, const run_t *R)
 int main(int argc, char **argv)
 {
 	const char *tr = NULL, *csv = NULL, *pages = NULL; int quiet = 0, what = 0;
-	cfg_t W; memset(&W, 0, sizeof(W)); W.latch = W.latch_idle = -1; W.idle_max = 16; W.unc_toggle = 2;
+	cfg_t W; memset(&W, 0, sizeof(W)); W.latch = W.latch_idle = -1; W.idle_max = 16; W.unc_toggle = 17;
 	for(int i = 1; i < argc; i++)
 	{
 		const char *a = argv[i];
