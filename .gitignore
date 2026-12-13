@@ -96,3 +96,6 @@ build/
 # distributed outside git.
 /examples/1024x480_example/disc/*.bin
 /examples/1024x480_example/disc/*.cue
+
+# Local-only submodule update helper.
+/update-vendor.sh
