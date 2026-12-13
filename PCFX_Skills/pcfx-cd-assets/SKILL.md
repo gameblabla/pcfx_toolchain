@@ -130,6 +130,23 @@ frame 0. For story/NPC cutscenes:
   8-pixel tile row at a time rather than calling a per-pixel bitplane helper 82,560 times
   at `-Os`, and keep `out.h` (not `out.w`, which splits on the 16-bit bus).
 
+### Smooth dual-stream FMV + ADPCM CD-ROM streaming
+
+When streaming compressed video packets to RAM alongside KRAM ADPCM audio:
+
+- Use `libgamefx`'s retail Hudson SDK driver **`eris_cd_read_hudson()`** with two ping-pong
+  KRAM scratch halves (e.g. `8192` words = two 8 KiB halves) instead of `eris_cd_read_dma()`
+  (which issues a separate `READ(10)` per chunk and copies KRAM→RAM synchronously) or CPU-PIO
+  `eris_cd_read()`. Keep a fallback to `eris_cd_read_dma()`/`eris_cd_read()` for safety.
+- **Avoid 4-seek-per-audio-half thrashing:** do not insert a multi-field sleep between the
+  four 16 KiB chunks of a 64 KiB ADPCM half-ring refill if the main loop can interleave a
+  video seek in between. Whenever the video lookahead ring has `>= 2` buffered frames,
+  stream the remaining contiguous 16 KiB audio chunks back-to-back (1 CD seek per 64 KiB
+  half instead of 4).
+- **Adaptive video readahead bursts:** size CD readahead bursts to the lookahead ring fill
+  (e.g. `16` sectors when `< 4` frames buffered, `32` when `< 8`, full `63`-sector burst
+  once `>= 8`) so low-ring/startup frames refill promptly without blocking for 126 KiB.
+
 ## 6. Large animation archives: append after the boot image
 
 Do not use ordinary `bincat` asset concatenation when a large archive would become part of
