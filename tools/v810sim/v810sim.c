@@ -241,7 +241,8 @@ static void replay(const cfg_t *c, run_t *R, int identity)
 		{
 			const kt_mem_t *a = &m[i];
 			const unsigned kind = a->kind & 15;
-			const int64_t ta = t + a->off + (fetch - fetch_rec) + (agen - r->agen) + dm;
+			const int64_t ta0 = t + a->off + (fetch - fetch_rec) + (agen - r->agen) + dm;
+			const int64_t ta = ta0;     /* KING writes: tk = ta0 + the CPU's bus hold before KING sees them (below) */
 			int64_t d = 0;
 			switch(kind)
 			{
@@ -268,13 +269,17 @@ static void replay(const cfg_t *c, run_t *R, int identity)
 				break;
 			 case KT_KBUSW:
 			 {
-				int64_t w = prev_until > ta ? prev_until - ta : 0;
+				/* the CPU's time before KING sees the write (core.c BUSHOLD_W: the posted-DRAM-write wait IO_WQWAIT and the display-line
+				 * bus hold): the access's clk less KING's (KING_IOBusWrite returns wait + issue) */
+				const int64_t pre = (int64_t)a->cost - a->wait - ISSUE > 0 ? (int64_t)a->cost - a->wait - ISSUE : 0;
+				const int64_t tk = ta0 + pre;
+				int64_t w = prev_until > tk ? prev_until - tk : 0;
 				if(c->no_kwait) w = 0;
-				int64_t st = ta + w; if(busy_until > st) st = busy_until;
+				int64_t st = tk + w; if(busy_until > st) st = busy_until;
 				if((a->kind & KT_F_KDATA) && kram_busy > st) st = kram_busy;
 				st += a->hold;
 				prev_until = busy_until; busy_until = st + a->len;
-				wr_issued = ta + w + ISSUE;
+				wr_issued = tk + w + ISSUE;
 				d = w - a->wait;
 				if(identity && d) mbad = kind;
 				iow += w; kbw++;
@@ -283,19 +288,22 @@ static void replay(const cfg_t *c, run_t *R, int identity)
 			 }
 			 case KT_KRAMW:
 			 {
-				int64_t w = prev_until > ta ? prev_until - ta : 0;
+				/* as KT_KBUSW: KING_KRAMWriteWaitCycles returns wait + issue; the rest of the access's clk came before it */
+				const int64_t pre = (int64_t)a->cost - a->wait - ISSUE > 0 ? (int64_t)a->cost - a->wait - ISSUE : 0;
+				const int64_t tk = ta0 + pre;
+				int64_t w = prev_until > tk ? prev_until - tk : 0;
 				if(c->no_kwait) w = 0;
-				int64_t rd = ta + w; if(busy_until > rd) rd = busy_until;
+				int64_t rd = tk + w; if(busy_until > rd) rd = busy_until;
 				if(kram_busy > rd) rd = kram_busy;
 				rd += a->hold;
 				int64_t D = a->drain;
 				if(c->latch >= 0) D = c->latch;
 				else if(c->latch_idle >= 0 && a->drain <= c->idle_max) D = c->latch_idle;
 				D += c->latch_add;
-				if(last_kram >= 0 && ta - last_kram < BURST_GAP) { if(kram_busy < ta) kslack += ta - kram_busy; kgap += ta - last_kram; }
+				if(last_kram >= 0 && tk - last_kram < BURST_GAP) { if(kram_busy < tk) kslack += tk - kram_busy; kgap += tk - last_kram; }
 				else kburst++;
-				last_kram = ta;
-				kblock += rd - (ta + w); kdrain += D;
+				last_kram = tk;
+				kblock += rd - (tk + w); kdrain += D;
 				kram_busy = rd + D;
 				prev_until = busy_until; busy_until = rd + a->len;
 				d = w - a->wait;

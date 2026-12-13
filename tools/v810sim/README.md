@@ -27,7 +27,7 @@ python3 -I tools/v810sim/v810sim.py build/game.kt --elf build/game.elf --annotat
 | instruction fetch (cache miss burst, hit waits, cache-off words, 4n+2 target) | **trace** (`ic`, `unc`, `bt2`) | the replay follows the cache tags and the open page through the bursts; its own fetch clk are used only inside `--uncached` ranges |
 | **load-address wait** (AGEN) | **recomputed** from the writer timeline (`areg`, `wreg` per instruction) | a load/store whose base register was written by one of the last two instructions waits until that value is ready: 3 clk after an ALU writer ends, 4 after a load |
 | flag-use stall | trace | the emulator's `flags_ready` is not replayed; `--no-flag` removes it |
-| KING-bus waits (posted-write queue, KRAM latch, reads behind writes) | recomputed | `--latch`, `--latch-idle`, `--latch-add`, `--no-kwait` |
+| KING-bus waits (posted-write queue, KRAM latch, reads behind writes) | recomputed (a write's bus hold before KING sees it: trace) | `--latch`, `--latch-idle`, `--latch-add`, `--no-kwait` |
 | DRAM page change of a load | trace | pcfxemu also closes the open page at each display-line bus hold (`RAMHOLD`), which the replay does not model; the model's own answer is counted (`DRAM page model: ... differ`) |
 | DRAM write queue / turnaround | trace | |
 
@@ -61,8 +61,10 @@ trace's.
 
 The roam window (fields 3000..3007, `make ktrace-roam KTRACE_FIELDS=8`, 1,454,124 instructions, 2,866,482 cycles):
 
-- replay 2,866,462 cycles: 4 instructions differ, all KING-bus writes, 20 clk in total. The cause is not isolated yet; the
-  display-line bus hold (which the replay does not model) is the likely one.
+- replay 2,866,482 cycles: **exact** (0 instructions differ). Until 2026-12-13 the replay was 20 clk short at 4 KING writes:
+  the CPU's bus hold before an I/O write (pcfxemu core.c `BUSHOLD_W`: the display-line bus hold and the posted-DRAM-write
+  wait) delays the write's slot on the KING bus, which the replay did not apply. It now takes that hold from the record
+  (the access's clk less KING's `wait + issue`) and starts the write after it.
 - load-address wait model: 0 of 328,034 loads and stores differ.
 - fetch: exact (taken from the trace).
 - DRAM page model: 671 loads differ from the open-page model (bus holds close the page); the trace's values are used.
