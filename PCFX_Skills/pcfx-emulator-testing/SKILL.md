@@ -147,8 +147,8 @@ after the emulator said the port was fine.
 
 | Bug class | Why the emulator misses it | Found by |
 |---|---|---|
-| Register write landing mid-picture instead of in blanking | it applies the write instantly and cleanly whenever it arrives | real HW: colour-noise bands, tearing |
-| Palette RAM burst during display | no display/VCE port contention modelled | real HW: noise across the picture |
+| Register write landing mid-picture instead of in blanking | pcfxemu ≥ fb55742 latches KING scroll and HuC6261 line registers at the end of HSYNC ("from the next horizontal period", C6261), so a late write moves to the next line cleanly; tearing, noise and sub-line effects of the write itself are not modelled | real HW: colour-noise bands, tearing |
+| Palette RAM burst during display | pcfxemu draws one palette-write dot per write only where a KING layer (BG or RAINBOW) is the front pixel, never over a HuC6270 pixel (3a73f86, fitted to console captures; `PCFX_PALETTE_DOTS=0` turns it off). Burst noise beyond that dot is not modelled | real HW: noise across the picture |
 | A KING/VDC sequence interrupted by an IRQ mid-run | no bus arbitration between the CPU run and the engine | real HW: garbled text, dropped tiles |
 | CD DMA vs KING page contention | timing-approximate; see the errata above | `CD_DMA_MATRIX_RESULTS.md` burns |
 | Unpopulated / mirrored KRAM addresses | the emulator backs the whole address space with RAM | real HW: silent corruption |

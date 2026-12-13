@@ -28,7 +28,11 @@ separate dummy region).
 `rainbow_decode.py` transcribes `vendor/pcfxemu/mednafen/pcfx/rainbow_fast.c`
 (Huffman LUTs, zigzag, null-run fill, qtable rescale, EOB handling) with a
 stricter physical-framing check than the emulator needs: it rejects truncated
-entropy, unstuffed `FF`, bad sizes, and missing dummy/guard words. It is a
+entropy, unstuffed `FF`, bad sizes, and missing guard words. Like the chip (and
+pcfxemu ≥ 04fec17), it decodes the two inner-dummy bytes as entropy; only the
+trailing-rescale drain and the alignment check stay out of them, so retail streams
+whose last code ends in the dummy are accepted. `rainbow_codec.py` still writes and
+checks a zero dummy for its own output. It is a
 gate for catching bad encodes on the host, not a third emulator backend.
 
 ## What these tools do NOT prove

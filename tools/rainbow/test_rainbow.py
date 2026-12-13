@@ -87,6 +87,21 @@ class RainbowTests(unittest.TestCase):
             y, _, _ = decode_stream(stream)
             self.assertEqual(y.shape, (240, 256))
 
+    def test_inner_dummy_is_decoded_as_entropy(self):
+        # Retail encoders (Return to Zork, Queen of Queens) put real entropy in the
+        # two inner-dummy bytes; the chip decodes them (pcfxemu 04fec17). A nonzero
+        # dummy must not make the strip invalid.
+        stream = bytearray(codec.encode_frame(str(self.card), 0))
+        pos = 0
+        for strip in range(15):
+            size = (stream[pos + 2] << 8) | stream[pos + 3]
+            end = pos + 4 + size
+            if strip == 3:
+                stream[end - 2:end] = b'\xc0\x00'
+            pos = end + 6
+        y, _, _ = decode_stream(bytes(stream))
+        self.assertEqual(y.shape, (240, 256))
+
     def test_scale_zero_is_finest(self):
         sizes = [len(codec.encode_frame(str(self.card), s)) for s in (0, 7, 15)]
         self.assertGreater(sizes[0], sizes[1])

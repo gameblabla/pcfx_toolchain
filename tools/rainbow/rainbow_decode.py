@@ -138,12 +138,18 @@ class Stream:
         return b
 
     # --- bit layer (InitBits/FetchWidgywabbit/GetBits/SkipBits) ---
-    def init_bits(self, bcount):
+    def init_bits(self, bcount, dummy_bytes=0):
+        # The last dummy_bytes physical bytes are MPCONV's inner dummy. The chip
+        # decodes them like any other entropy (Return to Zork ends codes there);
+        # only the trailing-rescale drain stays out of them (pcfxemu 04fec17).
         end = self.pos + bcount
         if bcount < 0 or end > len(self.data):
             raise ValueError("invalid physical entropy length")
         raw = bytearray()
+        self.dummy_bits = 0
         while self.pos < end:
+            if self.pos >= end - dummy_bytes:
+                self.dummy_bits += 8
             b = self.fetch()
             raw.append(b)
             if b == 0xFF:
@@ -221,14 +227,17 @@ class Decoder:
 
     def finish_strip(self):
         # Complete trailing rescale controls precede 0..15 zero alignment bits.
-        while self.s.nbits >= 9:
+        while self.s.nbits - self.s.dummy_bits >= 9:
             raw = self.s.get_bits(9, peek=True)
             code = DC_Y_LUT[0][raw]
             if code < 0x10:
                 break
             self.s.skip_bits(9)
             self.rescale(code - 0x10)
-        if self.s.nbits > 15 or self.s.get_bits(self.s.nbits, peek=True) != 0:
+        # Left: 0..15 zero alignment bits, then whatever of the inner dummy the
+        # column decoder did not consume (zeros from MPCONV, entropy in retail).
+        real = max(0, self.s.nbits - self.s.dummy_bits)
+        if real > 15 or (real and self.s.get_bits(real, peek=True) != 0):
             raise ValueError("unexpected entropy after column 15 (or missing alignment)")
 
     def get_dc_uv(self):
@@ -301,12 +310,15 @@ def decode_stream(data, height=240):
             raise ValueError(f"strip {row}: invalid marker or word alignment")
         btype = s.fetch()
         size = (s.fetch() << 8) | s.fetch()
+        if size & 0x8000:
+            # Signed on the chip: a quant-table-only header (pcfxemu fb55742).
+            raise ValueError(f"strip {row}: negative size {size:#06x} "
+                             "(quant-table-only header) is not supported here")
         if size & 1 or size < (132 if btype == 0xFF else 4):
             raise ValueError(f"strip {row}: invalid physical payload size {size}")
         end = s.pos + size
-        if data[end - 2:end + 6] != b'\0' * 8:
-            raise ValueError(f"strip {row}: missing inner dummy/external guard")
-        size -= 2
+        if data[end:end + 6] != b'\0' * 6:
+            raise ValueError(f"strip {row}: missing external guard")
         if btype == 0xFF:
             for q in range(2):
                 for i in range(64):
@@ -319,7 +331,7 @@ def decode_stream(data, height=240):
         if row == 0 and btype != 0xFF:
             raise ValueError("first strip must initialize quantization tables")
 
-        s.init_bits(size)
+        s.init_bits(size, dummy_bytes=2)
         dc_y = dc_u = dc_v = 0
         col = 0
         while col < 16:

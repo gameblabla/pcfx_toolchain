@@ -120,7 +120,7 @@ pairing/penalty rules in §6 add to it.
 | Bcc (conditional) | **taken 3, not-taken 1** | +2 flag stall if it reads flags just after a flag-writer (§7) |
 | BR (unconditional) | **3** | does **not** read flags → no flag stall |
 | JR, JAL, JMP | **3** | JAL writes r31 = PC+4 |
-| RETI | **10** | |
+| RETI | **10** | cache on, an interrupt handler that loaded or stored main RAM pays ~36 clk more at RETI; an I/O-only handler does not (pcfxemu fa8a861, fitted to console hwtest6 p2, DIAG12 K19, KRAM lab P3) |
 | TRAP | **15** | |
 | CAXI | **26** | compare-and-swap; rare |
 | MUL, MULU | **13** | result: r30 = high word, reg = low word; resets the pairing chain |

@@ -210,6 +210,13 @@ two slots for 4bpp, four for 8bpp, or eight for 64K/16M, in the microprogram ban
 selected by the CG base address. The original C6272 manual lists 16M only for the
 non-rotation path. Do not mix normal direct-CG instructions with rotation enabled.
 
+Keep every rotated CG read in **one half** of the BG microprogram (slots 0..7 *or*
+8..15). C6272_2 3.6.7 4)(D) allows only one half; the tank3d demo fills all 16 slots
+with `ROT DIR CG0` and the console draws **no** BG0 at all (hwtest6 capture; pcfxemu
+2d5b846 now does the same). A BG plane whose mode is 0 is "not used" (C6272_1
+REG.10): its slots fetch nothing, `KING_CODE_ROTATE` included, so give a rotated BG a
+real colour mode.
+
 ### Free 2:1 horizontal scaling
 
 The affine `A` coefficient (register `0x38`, 8.8 fixed) is source-x step per display-x:

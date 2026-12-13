@@ -43,6 +43,14 @@ strips 1-14: FF F8 <size16 BE> <entropy+alignment> <2B inner dummy>             
 - `size` counts bytes **after** the 4-byte header: 128 table bytes on strip 0,
   entropy **as stored** (every entropy `FF` is stuffed as `FF 00` and **both
   bytes count**), zero alignment to a 16-bit boundary, and the 2-byte inner dummy.
+- The HuC6271 decodes **every** declared byte, the inner dummy included. MPCONV and
+  `tools/rainbow` write it as `00 00`, but retail encoders (Return to Zork, Queen of
+  Queens) end the last Huffman code inside it; a decoder that subtracts the dummy from
+  `size` turns those strips into black bars (pcfxemu 04fec17). Keep writing zeros; do
+  not reject a stream because its dummy is nonzero.
+- `size` is read **signed**: a type-`FF` header with bit 15 set (e.g. `0x8FFF`) is a
+  quant-table-only header and the strip's own header follows (Chip-chan Kick!; pcfxemu
+  fb55742). Never emit a strip of 32 KiB or more.
 - The **6-byte guard** (three `0000H` words, C6272_2 §3.4.2(4)) is outside the
   size. KING may have prefetched KRAM data when a block ends; the guard makes that
   prefetch harmless because the HuC6271 ignores `0000H`.
@@ -232,6 +240,10 @@ manual-derived, not yet exercised by a template here):
 - The `image`/`video` `--report` JSON lists each strip's stored KRAM span
   (`strip_bytes` = `4 + size + 6`) and word offsets; the largest strip is the one that
   meets or misses the raster deadline.
+- **The deadline drops the strip.** A strip whose compressed input has not all
+  arrived over the K-BUS when its 16-raster window ends is shown **transparent**
+  (HuC6271 manual; pcfxemu c65c9e2). It is not held into the next field. BG slots that
+  fetch compete with RAINBOW for the K-BUS; a BG in mode 0 fetches nothing.
 
 ## 6. Verification ladder — do every rung, in order
 

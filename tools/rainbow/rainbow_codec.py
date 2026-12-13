@@ -372,8 +372,10 @@ def encode_prepared(strips, scale=0, independent_strips=False):
         tables = qtables if first else b""
         payload = tables + entropy + BLOCK_INNER_DUMMY
         size_field = len(payload)
-        if size_field > 0xFFFF:
-            raise ValueError(f"strip {strip_index}: payload exceeds 16-bit size")
+        if size_field > 0x7FFF:
+            # The HuC6271 reads the size signed: bit 15 set marks a
+            # quant-table-only header (pcfxemu fb55742, Chip-chan Kick!).
+            raise ValueError(f"strip {strip_index}: payload exceeds the signed 15-bit size")
         out.extend([0xFF, 0xFF if first else 0xF8,
                     (size_field >> 8) & 0xFF, size_field & 0xFF])
         out.extend(payload)
