@@ -283,8 +283,8 @@ def main():
             if m:
                 ch = int(m.group(1)) - base
                 print('%-30s %10d %+10d %+8.2f' % (n[:30], d['cycles'], ch, 100.0 * ch / total))
-        print('(rough: the cache-off fetch rules are the replay\'s older model (per-word clk after I/O / RAM / a branch), not pcfxemu\'s 4-word'
-              ' prefetch queue; the cached fetch and the load-address waits in the trace are the emulator\'s)')
+        print('(cache-off fetch: pcfxemu\'s 4-word prefetch queue (V810_RDOP), matched to the emulator\'s own cache-off code; a function'
+              ' only, its callees stay cached; CHCW toggles charged --unc-toggle clk; bus holds during the fetch not modelled)')
     if not a.csv:
         shutil.rmtree(tmp, ignore_errors=True)
 

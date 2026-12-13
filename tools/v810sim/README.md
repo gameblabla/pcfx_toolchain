@@ -24,7 +24,7 @@ python3 -I tools/v810sim/v810sim.py build/game.kt --elf build/game.elf --annotat
 | Component | Source | Notes |
 |---|---|---|
 | base instruction costs, load/store pairing | trace | state-free |
-| instruction fetch (cache miss burst, hit waits, cache-off words, 4n+2 target) | **trace** (`ic`, `unc`, `bt2`) | the replay follows the cache tags and the open page through the bursts; its own fetch clk are used only inside `--uncached` ranges |
+| instruction fetch (cache miss burst, hit waits, cache-off words, 4n+2 target) | **trace** (`ic`, `unc`, `bt2`) | the replay follows the cache tags and the open page through the bursts; its own fetch clk (the cache-off prefetch queue) are used only inside `--uncached` ranges, and checked against the trace where the emulator ran cache-off |
 | **load-address wait** (AGEN) | **recomputed** from the writer timeline (`areg`, `wreg` per instruction) | a load/store whose base register was written by one of the last two instructions waits until that value is ready: 3 clk after an ALU writer ends, 4 after a load |
 | flag-use stall | trace | the emulator's `flags_ready` is not replayed; `--no-flag` removes it |
 | KING-bus waits (posted-write queue, KRAM latch, reads behind writes) | recomputed (a write's bus hold before KING sees it: trace) | `--latch`, `--latch-idle`, `--latch-add`, `--no-kwait` |
@@ -43,7 +43,7 @@ trace's.
 - `--annotate F`: per instruction, the same columns.
 - `--csv FILE`: one row per instruction address; the `agen` column is the load-address wait.
 - `--pages N`: the N largest DRAM page conflicts (who changed the open page, who had opened it before).
-- `--try-uncached N`: one replay per KING-writing function with that function fetched cache-off. **Rough** (see below).
+- `--try-uncached N`: one replay per KING-writing function with that function fetched cache-off (see `--uncached` below).
 
 ## What-ifs
 
@@ -53,9 +53,13 @@ trace's.
 - `--no-agen LO-HI|all`: no load-address waits: the upper bound for scheduling the base register's writer earlier.
 - `--no-flag LO-HI|all`: no flag-use stalls (an upper bound for the compiler's flag-stall pass).
 - `--no-kwait`: no KING-bus waits (an upper bound for overlapping work with KING output).
-- `--uncached LO-HI`: code fetched cache-off, as if CHCW's ICE were cleared around it. **Rough**: the cache-off rule is the
-  replay's older model (per-word clk after I/O, RAM or a branch), not pcfxemu's 4-word cache-off prefetch queue (v810_cpu.c
-  `V810_RDOP`, FE_game hwtest6 page 4). Measure cache-off code in the emulator when it matters.
+- `--uncached LO-HI`: code fetched cache-off, as if CHCW's ICE were cleared around it. The fetch follows pcfxemu's
+  4-word cache-off prefetch queue (v810_cpu.c `V810_RDOP`, FE_game hwtest6 page 4): the queue fills one word per
+  FILLWORD + 2 clk while the last bus cycle was a fetch, a data access stops it, a word outside it starts a new queue
+  (+ UNC_WORD after a data access), a taken branch empties it. Checked against the emulator's own cache-off code: power-on
+  fields 0..1 of the roam disc, 0 of 90,199 cache-off instructions differ (all of them BIOS ROM; cache-off code in RAM
+  is not in any trace yet). Not modelled: bus holds during the fetch (`RAMHOLD`) and the cost of the CHCW writes
+  (`--unc-toggle`, default 2 clk each way). Only the range itself runs cache-off; its callees stay cached.
 
 ## Identity status (2026-12-13)
 

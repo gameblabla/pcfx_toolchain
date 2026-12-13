@@ -15,8 +15,8 @@
  * The replay reproduces the emulator's clock (the identity check: "replay = trace"); the residue is listed in the summary.
  * With a what-if it reruns the window with one thing changed, everything else as recorded, and reports the new clock:
  *   --latch / --latch-idle / --latch-add  the KRAM write latch;
- *   --uncached LO-HI   cache-off fetch of a code range (the replay's older cache-off rule, not pcfxemu's 4-word prefetch queue:
- *                      rough);
+ *   --uncached LO-HI   cache-off fetch of a code range, with pcfxemu's 4-word cache-off prefetch queue (V810_RDOP);
+ *                      not modelled: bus holds during the fetch (RAMHOLD) and CHCW's own clk beyond --unc-toggle;
  *   --no-flag LO-HI    no flag-use stalls;
  *   --no-agen LO-HI    no load-address waits;
  *   --no-kwait         no KING-bus waits (an upper bound for overlapping work with KING writes).
@@ -93,7 +93,7 @@ typedef struct
 	uint64_t fetch, flag, kstall, kbwait, krwait, drainw, ldw, pen, dramq, refills, uncw, kw, kbw, agen, agen_n;
 	uint64_t gap_hist[66], stall_hist[34];
 	uint64_t mism, mism_fetch, mism_agen, mism_pen, mism_mem[8];
-	uint64_t unc_entries, cache_clears, wpen, ldsolo;
+	uint64_t unc_entries, cache_clears, wpen, ldsolo, unc_chk, unc_chk_ram, mism_unc;
 } run_t;
 
 static const uint8_t *T; static size_t TN; static const kt_hdr_t *H;
@@ -142,6 +142,8 @@ static void replay(const cfg_t *c, run_t *R, int identity)
 	const int IOR = H->kpar[1], SYSW = H->kpar[2], ISSUE = H->kpar[3];
 	const int IODRAIN = H->ppar[0], LDWIN = H->ppar[1], LDADJ = H->ppar[2], LDDRAIN = H->ppar[3];
 	int prev_unc = 0, prev_o6 = -1;
+	/* the cache-off prefetch queue (pcfxemu v810_unc_qaddr / _qlen / _qts / _busfree); empty at the window start */
+	uint32_t uq_addr = ~0u; int uq_len = 0; int64_t uq_ts[4] = { 0, 0, 0, 0 }, uq_busfree = -(1LL << 40);
 	/* the last two register writers (pcfxemu v810_wready_reg / _ts): the register, and when its value is ready */
 	int wr_reg[2] = { -1, -1 }; int64_t wr_ts[2] = { -(1LL << 40), -(1LL << 40) };
 
@@ -200,9 +202,49 @@ static void replay(const cfg_t *c, run_t *R, int identity)
 			}
 			else
 			{
-				if((a & ~3u) != unc_word) { fetch_m += UNC[bus_data]; unc_word = a & ~3u; bus_data = 0; R->uncw++; }
-				if(inram) { if((a & ~2047u) != lpa) fetch_m += 3; PG_OPEN(pc, 0, a) }
-				else fetch_m += ROMW;
+				/* cache off: pcfxemu's 4-word (16-byte) prefetch queue (v810_cpu.c V810_RDOP, FE_game hwtest6 page 4 QOFF). While
+				 * the last bus cycle was a fetch, the queue fills behind execution, one word per FILLWORD + 2 clk (a DRAM page
+				 * change 3, ROM 1 + 2 waits), up to 4 words and never past RAM's end; a data access stops it. A word not in the
+				 * queue starts a new one: the bus is free, + UNC_WORD after a data access, + FILLWORD + 2. A taken branch empties
+				 * it (unc_word = ~0 below) */
+				const uint32_t wa = a & ~3u;
+				int64_t ts = t + toggle + fetch_m;
+				const int64_t ts0 = ts;
+				#define FILLW(x_) ((x_) < RAMSZ ? (((x_) & ~2047u) != lpa ? 3 : 0) : 1 + 2 * ROMW)
+				if(unc_word == ~0u) uq_len = 0;
+				if(uq_len > 0 && bus_data == 0)
+				{
+					while(uq_len < 4 && uq_busfree <= ts)
+					{
+						const uint32_t pa = uq_addr + 4u * (uint32_t)uq_len;
+						if(pa >= RAMSZ && pa < 0xFFF00000u) break;
+						const int64_t tt = uq_busfree + FILLW(pa) + 2;
+						if(pa < RAMSZ) PG_OPEN(pc, 0, pa)
+						uq_ts[uq_len++] = tt; uq_busfree = tt;
+					}
+					if(uq_len == 4 && uq_busfree < ts) uq_busfree = ts;
+				}
+				else if(bus_data != 0 && uq_busfree < ts) uq_busfree = ts;
+				if(uq_len > 0 && wa >= uq_addr && wa < uq_addr + 4u * (uint32_t)uq_len)
+				{
+					const int idx = (int)((wa - uq_addr) >> 2);
+					for(int j = idx; j < uq_len; j++) uq_ts[j - idx] = uq_ts[j];
+					uq_addr = wa; uq_len -= idx;
+					if(uq_ts[0] > ts) ts = uq_ts[0];
+				}
+				else
+				{
+					int64_t tt = ts > uq_busfree ? ts : uq_busfree;
+					if(bus_data) tt += UNC[bus_data];
+					tt += FILLW(wa) + 2;
+					if(inram) PG_OPEN(pc, 0, wa)
+					uq_addr = wa; uq_ts[0] = tt; uq_len = 1; uq_busfree = tt;
+					if(tt > ts) ts = tt;
+					bus_data = 0; R->uncw++;
+				}
+				#undef FILLW
+				unc_word = wa;
+				fetch_m += ts - ts0;
 			}
 		}
 
@@ -360,6 +402,14 @@ static void replay(const cfg_t *c, run_t *R, int identity)
 			else { unc_word = ~0u; if(use_model) { fetch_m += UNC_BR; fetch += UNC_BR; } }
 		}
 
+		/* code the emulator itself ran cache-off (outside --uncached ranges): the queue model against the recorded fetch clk */
+		if(!(r->fl & 1) && !unc_here)
+		{
+			int64_t fm = fetch_m;
+			if(!irq && ((o6 >= 0x20 && o6 <= 0x27) || o6 == 0x06 || o6 == 0x2A || o6 == 0x2B) && have_next && next_pc != pc + len) fm += UNC_BR;
+			R->unc_chk++; R->unc_chk_ram += pc < RAMSZ; if(fm != fetch_rec) R->mism_unc++;
+		}
+
 		cost += fetch + agen + dm;
 		if(identity && (cost != (int64_t)r->cyc))
 		{
@@ -500,6 +550,8 @@ int main(int argc, char **argv)
 		(unsigned long long)R0.mism_agen, (unsigned long long)R0.agen_n);
 	printf("DRAM page model: %llu loads' page changes differ from the open-page model (the trace's are used; bus holds close the page)\n",
 		(unsigned long long)R0.mism_pen);
+	if(R0.unc_chk) printf("cache-off fetch model (prefetch queue): %llu of %llu instructions the emulator ran cache-off (%llu from RAM) differ from the trace's fetch clk\n",
+		(unsigned long long)R0.mism_unc, (unsigned long long)R0.unc_chk, (unsigned long long)R0.unc_chk_ram);
 	summary("trace", &R0);
 	if(!quiet && R0.kw)
 	{
