@@ -1,72 +1,104 @@
-# Cycle-trace replay (`v810sim`): KING write stalls, fetch, flag stalls, DRAM pages
+# Cycle-trace replay (`v810sim`): KING write stalls, load-address waits, fetch, flag stalls, DRAM pages
 
 `ktrace.sh` records every instruction a PC-FX program runs over a few fields with the cycles pcfxemu charged it. It uses a
-profiler build of pcfxemu with `V810_KTRACE_OUT` (pcfxemu commit 317f2c6, `docs/v810-ktrace.md`). `v810sim.c` replays the
-trace offline with the same state machines as the emulator: the 1 KB icache, the one open 2 KB DRAM page, cache-off
-fetch, and KING's two-deep I/O write queue with the KRAM write latch. It answers three questions:
+profiler build of pcfxemu with `V810_KTRACE_OUT`, trace format **v2** (pcfxemu `docs/v810-ktrace.md`; the v2 fields are in
+`mednafen/hw_cpu/v810/v810_ktrace.[ch]`, the load-address wait in `v810_oploop.inc`). `v810sim.c` replays the trace offline:
+the 1 KB icache's tags and the one open 2 KB DRAM page, KING's two-deep I/O write queue with the KRAM write latch, and the
+load-address (AGEN) wait from the register writers. It answers three questions:
 
-1. **Where do the cycles go?** The replay first reproduces the emulator's clock instruction for instruction (`identity:
-   ... exact`), so every cycle has an owner: fetch (refill / cache-off), flag stall, KRAM-latch stall, other KING-bus
-   waits, loads behind I/O writes, DRAM page changes, DRAM write queue.
-2. **How many cycles are wasted between KING writes?** For each KRAM data write it reports the CPU's stall at the write,
-   the cycles since the previous write, the latch's hold, and the time the latch sat idle before the write. *stall* is
-   the useful number: independent work up to that many cycles can be moved in front of the write for nothing.
-3. **What if?** It reruns the window with one thing changed and everything else as recorded:
-   - `--latch N`, `--latch-idle N`, `--latch-add N`: the KRAM latch (pcfxemu: 12 clk idle; console probe 11.4 clk idle;
-     the "16 clk a write" folklore).
-   - `--uncached LO-HI`: code fetched with the cache off, as if CHCW's ICE were cleared around it.
-   - `--no-flag LO-HI|all`: no flag-use stalls (an upper bound for the compiler's flag-stall pass).
-   - `--no-kwait`: no KING-bus waits (an upper bound for overlapping work with KING output).
+1. **Where do the cycles go?** Each instruction's clock is split into fetch, flag stall, load-address wait, KRAM-latch stall,
+   other KING-bus waits, loads behind I/O writes, DRAM page changes of loads, DRAM write queue. The replay first reproduces the
+   emulator's clock (`identity: ...`), so the split has an owner for every cycle.
+2. **How many cycles are wasted between KING writes?** For each KRAM data write it reports the CPU's stall at the write, the
+   cycles since the previous write, the latch's hold, and the time the latch sat idle before the write. *stall* is the useful
+   number: independent work up to that many cycles can be moved in front of the write for nothing.
+3. **What if?** It reruns the window with one thing changed and everything else as recorded (see below).
 
 ```sh
-tools/v810sim/ktrace.sh game.cue build/game.kt 3000 4 --pad SELECT     # fields 3000..3003, ~2.7 MB a field
-python3 -I tools/v810sim/v810sim.py build/game.kt --elf build/game.elf \
-    --annotate king_kram_write_n --try-uncached 4 -- --latch 16
+tools/v810sim/ktrace.sh game.cue build/game.kt 3000 4 --pad SELECT     # fields 3000..3003, ~5 MB a field
+python3 -I tools/v810sim/v810sim.py build/game.kt --elf build/game.elf --annotate king_kram_write_n -- --no-agen all
 ```
 
-Two more reports cover the other usual targets:
-- `--pages N` (DRAM pages): the N largest page conflicts. Each row is who changed the open 2 KB page (code fetch, load or
-  store, the function, the data symbol or function in the page) and who had opened it before. That names the two arrays,
-  or the code and data, that ping-pong.
-- `ld-solo` column (load pairing): loads not right behind another load or a `mul`/`div`. Each pays 1 issue clk more than
-  a paired one, so the column is what clustering loads could save (in compiled C, a scheduler change; in assembly, by hand).
+## What the trace has, and what the replay recomputes
 
-`v810sim.py` builds `v810sim.c` on first use (`~/.cache/v810sim`) and needs llvm-nm and llvm-objdump (`V810_LLVM`). It
-prints the replay summary, functions by cycles with their stall columns (and the what-if column), the KING-writing
-functions with each write instruction, `--annotate`d disassembly with per-instruction cycles and stalls, and
-`--try-uncached N`: one replay per KING-writing function with that function cache-off. `v810sim.c` alone gives the
-summary, the gap and stall histograms, and `--csv` (one row per instruction address).
+| Component | Source | Notes |
+|---|---|---|
+| base instruction costs, load/store pairing | trace | state-free |
+| instruction fetch (cache miss burst, hit waits, cache-off words, 4n+2 target) | **trace** (`ic`, `unc`, `bt2`) | the replay follows the cache tags and the open page through the bursts; its own fetch clk are used only inside `--uncached` ranges |
+| **load-address wait** (AGEN) | **recomputed** from the writer timeline (`areg`, `wreg` per instruction) | a load/store whose base register was written by one of the last two instructions waits until that value is ready: 3 clk after an ALU writer ends, 4 after a load |
+| flag-use stall | trace | the emulator's `flags_ready` is not replayed; `--no-flag` removes it |
+| KING-bus waits (posted-write queue, KRAM latch, reads behind writes) | recomputed | `--latch`, `--latch-idle`, `--latch-add`, `--no-kwait` |
+| DRAM page change of a load | trace | pcfxemu also closes the open page at each display-line bus hold (`RAMHOLD`), which the replay does not model; the model's own answer is counted (`DRAM page model: ... differ`) |
+| DRAM write queue / turnaround | trace | |
 
-## What the replay keeps and what it recomputes
+The replay's open-page model feeds `--pages` (conflict attribution), where it is a diagnostic: its page-change count is not the
+trace's.
 
-It recomputes instruction fetch (hit / refill with the DRAM page change, cache-off word costs by the previous bus cycle,
-taken-branch refetch, the 4n+2 target clock), the open DRAM page for every RAM access, and the KING bus: each write's
-queue wait, the bus cycle's start behind the busy bus and the KRAM latch, the latch's hold, reads behind queued writes,
-and RAM loads behind an I/O write. It keeps as recorded:
-- base instruction costs and load/store pairing (they do not depend on state);
-- each write's bus-cycle length, its per-line I/O hold, and the latch's hold unless `--latch*` replaces it. The latch hold
-  depends on the raster position (BG fetch windows), so a what-if that moves writes by many cycles is approximate;
-- DRAM write-queue waits and turnaround (posted RAM writes), interrupt entry costs, KRAM read waits, DMA.
+## Reports
 
-Checked exact (replay = trace, every instruction) on the Xenosaga port's roam, kos, battle, xb demo (150 fields across
-program loads with cache clears) and game menu, and on the BIOS from power-on (cache-off code). A HALT's cycles (waiting
-for an interrupt) are counted as idle. A loop that polls for the raster or a flag soaks up any cycles a what-if saves
-before it: read the per-function columns, not just the total. A replay of pcfxemu, not a measurement of retail hardware.
+- The header line `identity:` says whether the replay reproduces the trace clock (`exact` or `DIFFERENT`, with the instructions
+  that differ, by kind). `load-address wait model:` counts loads and stores whose recomputed wait differs from the emulator's.
+- The function table: cycles, and per function the fetch, flag, **ld-addr** (load-address wait), DRAM page, KRAM / KING waits,
+  load waits and DRAM queue; `ld-solo` (loads not right after a load or mul/div, 1 clk each that clustering could save).
+- `--annotate F`: per instruction, the same columns.
+- `--csv FILE`: one row per instruction address; the `agen` column is the load-address wait.
+- `--pages N`: the N largest DRAM page conflicts (who changed the open page, who had opened it before).
+- `--try-uncached N`: one replay per KING-writing function with that function fetched cache-off. **Rough** (see below).
 
-## Findings so far (pcfx_xeno, 2026-12-11)
+## What-ifs
 
-- roam, 60 fields from 3000 (about one picture, 21.5 M cycles): DRAM page changes 11.1% of all cycles (the rasterizer:
-  `pfxr_fill_body` 0.70 M, `pfxr_fetch_v810` 0.26 M), fetch 2.9%, KRAM-write stalls 2.1%, flag stalls 1.5%, DRAM write
-  queue 0.6%.
-- The picture upload is a burst: libgamefx's `king_kram_write_n` (4 loads, 4 back-to-back `out.h`) writes 66 K words from
-  the field interrupt at 12.5 clk a word and waits ~6.9 clk at each. A 4-field window that catches it shows 32% of its
-  cycles stalled there: pick the window to match the question (`make kwait` over a whole picture for the budget).
-- A loop of KING writes does not gain from running cache-off: pcfxemu's console fit charges 6 clk for a code word
-  fetched right after an I/O access, and 1 after a RAM access. `king_kram_write_n` cache-off: +447 K cycles a picture (+2.1%; +190 K with a 16-clk latch, which hides more of it).
-- All flag stalls removed: -1.5% (the compiler's pass already hides most; what is left in compiled C is mostly `cmp`/`add`
-  right before a branch with only flag-writing ALU work above it, e.g. pfxr.c's rows_fill / rows_flat / rows_solid 125 K).
-- DRAM page conflicts (`--pages`): the rasterizer's frame stores (`g_fb`) against the `g_wytab` loads (pfxr_flat_body
-  85 K CPU cycles, plus the stores' own changes on the write queue), `g_s` against itself (a struct over several pages:
-  pfxr_fetch_v810, roam_cull_v810, pfxr_cull_*), the stack page against `g_went` / `g_s` in pfxr_draw_v810.
+- `--latch N`, `--latch-idle N`, `--latch-add N`: the KRAM latch (pcfxemu: 12 clk idle; console probe 11.4 clk idle; the
+  "16 clk a write" folklore). A window with sparse KRAM writes (gaps of 40 clk or more) does not move until the latch is
+  about 30 clk.
+- `--no-agen LO-HI|all`: no load-address waits: the upper bound for scheduling the base register's writer earlier.
+- `--no-flag LO-HI|all`: no flag-use stalls (an upper bound for the compiler's flag-stall pass).
+- `--no-kwait`: no KING-bus waits (an upper bound for overlapping work with KING output).
+- `--uncached LO-HI`: code fetched cache-off, as if CHCW's ICE were cleared around it. **Rough**: the cache-off rule is the
+  replay's older model (per-word clk after I/O, RAM or a branch), not pcfxemu's 4-word cache-off prefetch queue (v810_cpu.c
+  `V810_RDOP`, FE_game hwtest6 page 4). Measure cache-off code in the emulator when it matters.
+
+## Identity status (2026-12-13)
+
+The roam window (fields 3000..3007, `make ktrace-roam KTRACE_FIELDS=8`, 1,454,124 instructions, 2,866,482 cycles):
+
+- replay 2,866,462 cycles: 4 instructions differ, all KING-bus writes, 20 clk in total. The cause is not isolated yet; the
+  display-line bus hold (which the replay does not model) is the likely one.
+- load-address wait model: 0 of 328,034 loads and stores differ.
+- fetch: exact (taken from the trace).
+- DRAM page model: 671 loads differ from the open-page model (bus holds close the page); the trace's values are used.
+
+Earlier replays (2026-12-11, format v1) were not exact: the replay used a flat 6 clk refill, while pcfxemu's cached fetch is
+a timed 4-word burst (`V810_IFill`, `v810_fit_fill_lat/word/ahead`); the load-address wait was not in the trace at all.
+
+## Findings
+
+2026-12-13, roam fields 3000..3007 (8 fields, the format-v2 trace above):
+
+- Load-address waits: 39,128 clk, 1.37% of the window's cycles (328,034 loads and stores). The largest:
+  `_pfxr_cull_sort` 13,128 (12% of the function's cycles), `_pfx3_verts_v810` 10,168 (1.3%), `_pfxr_draw_v810` 6,237 (4.7%),
+  `_pfxr_grad_tiny` 6,204 (2.2%). `--no-agen all` takes 39,128 off the window (`-1.37%`), exactly the column's sum.
+- Flag-use stalls: 60,346 (2.1%); `--no-flag all` takes them off.
+- KRAM latch: no effect in this window below ~30 clk (sparse writes; 446 KRAM writes, 1,330 clk of CPU stall).
+
+2026-12-11, roam 60 fields from 3000 (format v1, about one picture, 21.5 M cycles; the replay's fetch was approximate then):
+
+- DRAM page changes 11.1% of all cycles (the rasterizer: `pfxr_fill_body` 0.70 M, `pfxr_fetch_v810` 0.26 M), fetch 2.9%,
+  KRAM-write stalls 2.1%, flag stalls 1.5%, DRAM write queue 0.6%.
+- The picture upload is a burst: libgamefx's `king_kram_write_n` (4 loads, 4 back-to-back `out.h`) writes 66 K words from the
+  field interrupt at 12.5 clk a word and waits ~6.9 clk at each. A 4-field window that catches it shows 32% of its cycles stalled
+  there: pick the window to match the question (`make kwait` over a whole picture for the budget).
+- A loop of KING writes does not gain from running cache-off: pcfxemu's console fit charges 6 clk for a code word fetched right
+  after an I/O access, and 1 after a RAM access. `king_kram_write_n` cache-off: +447 K cycles a picture (+2.1%; +190 K with a
+  16-clk latch, which hides more of it). (That figure is from the old cache-off rule: re-measure in the emulator.)
+- All flag stalls removed: -1.5%.
+- DRAM page conflicts (`--pages`): the rasterizer's frame stores (`g_fb`) against the `g_wytab` loads, `g_s` against itself
+  (a struct over several pages), the stack page against `g_went` / `g_s` in pfxr_draw_v810.
 - Unpaired loads: 877 K a picture (4.1%) at most, mostly in hand assembly.
 - KRAM latch 16 clk instead of the recorded ~12: +260 K cycles a picture (+1.2%); 11 clk: -67 K.
+
+## Limits
+
+- Emulator model only: a replay of pcfxemu, not a measurement of retail hardware. The emulator's timing is fitted to console
+  tests (see the pcfxemu source comments for each constant).
+- The trace belongs to the build that made it: keep the ELF with it (`--elf`).
+- A HALT's cycles (waiting for an interrupt) are counted as idle.

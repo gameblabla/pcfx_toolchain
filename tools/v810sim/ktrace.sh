@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Cycle trace of a PC-FX disc for tools/v810sim (v810sim.py / v810sim.c):
 #   tools/v810sim/ktrace.sh DISC.cue OUT.kt [first field=3000] [fields=4] [emulator arguments, e.g. --pad SELECT]
-# Runs the disc from power-on in a profiler build of pcfxemu (pcfx-headless-prof) that has V810_KTRACE_OUT (pcfxemu commit
-# 317f2c6, docs/v810-ktrace.md) and writes every instruction of fields FIRST..FIRST+FIELDS-1 (~2.7 MB a field). The trace
+# Runs the disc from power-on in a profiler build of pcfxemu (pcfx-headless-prof) that has V810_KTRACE_OUT, trace format v2
+# (pcfxemu docs/v810-ktrace.md) and writes every instruction of fields FIRST..FIRST+FIELDS-1 (~5 MB a field). The trace
 # belongs to the build of the program that made the disc: keep its ELF with it (v810sim.py --elf).
 # Environment: PCFX_HEADLESS_PROF (the emulator; default $PCFX_EMU_DIR/pcfx-headless-prof, else toolchain/bin), PCFX_BIOS_DIR.
 set -euo pipefail
@@ -17,7 +17,7 @@ EMU=${PCFX_HEADLESS_PROF:-}
 [[ -z $EMU && -n ${PCFX_EMU_DIR:-} ]] && EMU=$PCFX_EMU_DIR/pcfx-headless-prof
 [[ -z $EMU ]] && EMU=$PCFX_BIN_DIR/pcfx-headless-prof
 [[ -x $EMU ]] || pcfx_die "no profiler emulator at $EMU (make -f Makefile.headless PROFILE=1 PRGNAME=pcfx-headless-prof in pcfxemu)"
-grep -q V810_KTRACE_OUT "$EMU" || pcfx_die "$EMU has no V810_KTRACE_OUT: rebuild it from pcfxemu 317f2c6 or later"
+grep -q V810_KTRACE_OUT "$EMU" || pcfx_die "$EMU has no V810_KTRACE_OUT: rebuild it from a pcfxemu with trace format v2 (2026-12-13)"
 BIOS=(); [[ -n "${PCFX_BIOS_DIR:-}" ]] && BIOS=(--bios-dir "$PCFX_BIOS_DIR")
 SAVES=$(mktemp -d "${TMPDIR:-/tmp}/pcfx_ktrace_saves.XXXXXX")
 trap 'rm -rf "$SAVES"' EXIT

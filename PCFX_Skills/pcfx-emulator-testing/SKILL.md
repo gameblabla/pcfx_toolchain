@@ -100,7 +100,7 @@ The instrumented binary must print a `V810 PROFILE` block at exit. A stock headl
 build without those hooks cannot report DRAM or i-cache counters. Per video field the
 profiler reports:
 
-- **V810**: instruction count, mean CPI, per-opcode cycles *including load-use and pairing
+- **V810**: instruction count, mean CPI, per-opcode cycles *including load issue/address waits and pairing
   penalties*, MUL/DIV counts, **1 KB icache** hit/miss plus a per-address miss map,
   branch taken/not-taken split, **flag-use stall** rate, **2 KiB DRAM page** penalties
   (split code-refill vs data), and a hot-PC histogram.

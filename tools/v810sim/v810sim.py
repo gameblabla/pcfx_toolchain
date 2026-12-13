@@ -12,7 +12,7 @@
   --csv FILE          keep the per-address table
   --sim PATH          the v810sim binary (default: built from v810sim.c next to this script into ~/.cache/v810sim)
 
-Everything after `--` goes to v810sim.c (--latch N, --latch-idle N, --uncached LO-HI, --no-flag LO-HI|all, --no-kwait, ...):
+Everything after `--` goes to v810sim.c (--latch N, --latch-idle N, --uncached LO-HI, --no-flag LO-HI|all, --no-agen LO-HI|all, --no-kwait, ...):
 with one, the function table gets the what-if column. Emulator model only: a replay of pcfxemu, not retail hardware timing.
 """
 import argparse, bisect, csv, hashlib, os, re, shutil, subprocess, sys, tempfile
@@ -175,13 +175,13 @@ def main():
 
     print('\nFunctions by cycles (a field = /%d; stall columns are cycles in the function; dram = page changes of loads (a fetch\'s are'
           ' in fetch); ld-solo = loads not right after a load or mul/div, 1 clk each that clustering could save):' % fields)
-    hdr = '%-30s %9s %6s %7s %6s %6s %8s %7s %6s %6s %7s' % ('function', 'cycles', '%', 'fetch', 'flag', 'dram', 'kram-st', 'kbus-w', 'ld-w', 'dramq', 'ld-solo')
+    hdr = '%-30s %9s %6s %7s %6s %7s %6s %8s %7s %6s %6s %7s' % ('function', 'cycles', '%', 'fetch', 'flag', 'ld-addr', 'dram', 'kram-st', 'kbus-w', 'ld-w', 'dramq', 'ld-solo')
     if what:
         hdr += ' %10s %8s' % ('what-if', 'change')
     print(hdr)
     for n, d in sorted(fn.items(), key=lambda kv: -kv[1]['cycles'])[:a.top]:
-        l = '%-30s %9d %6.2f %7d %6d %6d %8d %7d %6d %6d %7d' % (n[:30], d['cycles'], 100.0 * d['cycles'] / total, d['fetch'], d['flag'],
-                                                         d['dram_pen'], d['kram_stall'], d['kbus_wait'], d['ld_wait'], d['dram_queue'], d['ld_solo'])
+        l = '%-30s %9d %6.2f %7d %6d %7d %6d %8d %7d %6d %6d %7d' % (n[:30], d['cycles'], 100.0 * d['cycles'] / total, d['fetch'], d['flag'],
+                                                         d['agen'], d['dram_pen'], d['kram_stall'], d['kbus_wait'], d['ld_wait'], d['dram_queue'], d['ld_solo'])
         if what:
             l += ' %10d %+8d' % (d['new_cycles'], d['new_cycles'] - d['cycles'])
         print(l)
@@ -251,18 +251,18 @@ def main():
             continue
         ins = disasm(a.elf, s[0], s[1])
         stat = {pc: r for pc, r in rows if s[0] <= pc < s[1]}
-        print('\n%s (0x%x..0x%x): per executed instruction: clk, fetch (refill / cache-off), flag stall, KRAM stall, KING-bus wait, load wait, DRAM page'
-              % (s[2], s[0], s[1]))
-        print('%-8s %-40s %8s %6s %5s %5s %6s %6s %5s %5s' % ('pc', 'instruction', 'count', 'clk', 'fetch', 'flag', 'kram', 'kbus', 'ldw', 'page'))
+        print('\n%s (0x%x..0x%x): per executed instruction: clk, fetch (the trace\'s: cache misses, hit waits, cache-off words), flag stall,'
+              ' load-address wait, KRAM stall, KING-bus wait, load wait, DRAM page' % (s[2], s[0], s[1]))
+        print('%-8s %-40s %8s %6s %5s %5s %6s %6s %6s %5s %5s' % ('pc', 'instruction', 'count', 'clk', 'fetch', 'flag', 'ldadr', 'kram', 'kbus', 'ldw', 'page'))
         for pc in sorted(ins):
             r = stat.get(pc)
             if not r:
                 print('%08x %-40s' % (pc, ins[pc][:40]))
                 continue
             c = r['count']
-            print('%08x %-40s %8d %6.2f %5.2f %5.2f %6.2f %6.2f %5.2f %5.2f' % (pc, ins[pc][:40], c, r['cycles'] / c, r['fetch'] / c,
-                                                                             r['flag'] / c, r['kram_stall'] / c, r['kbus_wait'] / c,
-                                                                             r['ld_wait'] / c, r['dram_pen'] / c))
+            print('%08x %-40s %8d %6.2f %5.2f %5.2f %6.2f %6.2f %6.2f %5.2f %5.2f' % (pc, ins[pc][:40], c, r['cycles'] / c, r['fetch'] / c,
+                                                                                 r['flag'] / c, r['agen'] / c, r['kram_stall'] / c,
+                                                                                 r['kbus_wait'] / c, r['ld_wait'] / c, r['dram_pen'] / c))
 
     if a.try_uncached:
         cand = sorted(kfn, key=lambda kv: -(kv[1]['kram_writes'] + kv[1]['kbus_writes']))[:a.try_uncached]
@@ -283,8 +283,8 @@ def main():
             if m:
                 ch = int(m.group(1)) - base
                 print('%-30s %10d %+10d %+8.2f' % (n[:30], d['cycles'], ch, 100.0 * ch / total))
-        print('(the cache-off fetch rules are pcfxemu\'s console fit: a code word costs 6 clk after an I/O access, 1 after a RAM access, a taken'
-              ' branch 2: a loop of back-to-back KING writes pays more in fetch than its stalls hide)')
+        print('(rough: the cache-off fetch rules are the replay\'s older model (per-word clk after I/O / RAM / a branch), not pcfxemu\'s 4-word'
+              ' prefetch queue; the cached fetch and the load-address waits in the trace are the emulator\'s)')
     if not a.csv:
         shutil.rmtree(tmp, ignore_errors=True)
 
