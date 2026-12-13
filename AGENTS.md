@@ -41,7 +41,9 @@ headless testing.
   authoritative for what the emulator implements, not proof of retail hardware
   behavior; record unresolved conflicts instead of silently choosing a lower-
   priority source.
-- The V810 has no FPU. Performance-critical code uses fixed-point arithmetic.
+- The V810 has a built-in single-precision FPU, but it is slow (several to tens of
+  cycles per op) and `double` is soft-float, so it is not advisable in games:
+  performance-critical code uses fixed-point arithmetic; `float` is fine only in cold code.
 - A clean emulator run is not proof of retail hardware correctness.
 - Do not put a PC-FX or PC-FXGA BIOS in this repository or in a release tarball.
   Supply a legally obtained dump through `PCFX_BIOS_DIR` or `--bios-dir` locally.

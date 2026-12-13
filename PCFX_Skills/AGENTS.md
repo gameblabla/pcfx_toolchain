@@ -197,7 +197,10 @@ write-latch model uses a nominal 16-clock dense interval plus display-fetch cont
 Keep the direct hardware result scoped to its tested idle-bank stream; do not present
 the emulator setting as a measurement from that probe.
 
-**The V810 has no hardware 3D or FPU.** It does have 32-bit `DIV`/`DIVU`; use those
+**The V810 has no hardware 3D.** It does have a built-in single-precision FPU (`addf.s`,
+`mulf.s`, ... on the general registers), but it is too slow for game code: keep `float` out
+of per-frame and per-pixel paths and use fixed point ([pcfx-fixed-point] §1); `double` is
+soft-float. It also has 32-bit `DIV`/`DIVU`; use those
 explicitly when a strict build must not pull software arithmetic helpers. Software 3D
 above a few hundred textured pixels per frame is slow. Reduce overdraw, record traffic, and unnecessary
 per-face/per-pixel work first. Do not silently lower a requested output resolution. When the
