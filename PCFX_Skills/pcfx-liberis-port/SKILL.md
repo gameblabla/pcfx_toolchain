@@ -101,6 +101,21 @@ commands. Hand-written DMA code should do the same:
 - Any loop/replay mode run **past** its first wrap — per-run state that the old code
   never reset shows up only there.
 
+## 5. Migrating from `libpcfx` to `libgamefx`
+
+`vendor/libgamefx` is an API-compatible drop-in fork of `libpcfx` (same `<pcfx/*.h>` and
+`<eris/*.h>` headers) that fixes real hardware bugs (`tetsu_set_vdc_palette` halfword
+write, `king_set_bat_cg_addr` BG2/BG3 registers, `timer_stop`, `irq_get_level`, `crt0`
+cache clear and BIOS RAINBOW shutdown) and adds faster inline/bulk paths
+(`tetsu_set_palette_n` 4.4×, `vdc_vram_write_n` 3.3×, `king_kram_write_n` 1.7×,
+`eris_scsi_data_in` 1.5×).
+
+**Toolchain matching rule:** if `vendor/libgamefx/build/libgamefx.a` was built with a
+different assembler/compiler (e.g. LLVM vs GNU `v810-gcc`), GNU `v810-ld` will fail with
+`FAILED to find previous HI16 reloc` on `crt0.o`/`scsi.o`. Build `libgamefx.a` into a
+project-local build directory with the exact same `V810_GCC` toolchain used to link the
+game (`make -f .../libgamefx/Makefile BUILD=... V810_GCC=/opt/v810-gcc`).
+
 ## Related
 
 [pcfx-regression-triage] (worked before, broken now) · [pcfx-frame-timing] ·

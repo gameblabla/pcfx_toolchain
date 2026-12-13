@@ -116,6 +116,20 @@ Convert art offline, in Python, into headers or raw files. Rules learned here:
 - Checksum the outputs (several projects here keep `SHA256SUMS`) so you can tell whether
   an asset actually changed.
 
+### Cutscene streaming startup latency
+
+On the PC-FX 2× CD-ROM drive (150 sectors/s), synchronously pre-decoding a full 17–64
+frame lookahead ring before starting audio/motion adds 3–6 seconds of dead freeze on
+frame 0. For story/NPC cutscenes:
+
+- Keep the full ring capacity for live playback, but cap synchronous startup prefill to
+  **3–4 frames** before starting audio and motion.
+- Preserve the already-prefetched CD sector window across directory validation instead of
+  clearing `cd_window_count` and forcing a redundant re-read of sectors `0..N`.
+- When uploading a 256-colour room backplate to KING KRAM before frame 0, decode one
+  8-pixel tile row at a time rather than calling a per-pixel bitplane helper 82,560 times
+  at `-Os`, and keep `out.h` (not `out.w`, which splits on the 16-bit bus).
+
 ## 6. Large animation archives: append after the boot image
 
 Do not use ordinary `bincat` asset concatenation when a large archive would become part of
