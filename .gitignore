@@ -97,5 +97,6 @@ build/
 /examples/1024x480_example/disc/*.bin
 /examples/1024x480_example/disc/*.cue
 
-# Local-only submodule update helper.
+# Local-only submodule update and release rebuild helpers.
 /update-vendor.sh
+/rebuild-release.sh

@@ -17,6 +17,8 @@ for command_name in git make gcc python3 tar sha256sum; do
     fi
 done
 
+python3 -c "import numpy" || pcfx_die "Python 3 with NumPy is required for disc generation"
+
 for dependency_path in vendor/libgamefx vendor/libpcfx vendor/pcfxtools vendor/pcfxemu vendor/doompcfx; do
     if pcfx_submodule_ready "$PCFX_REPO_ROOT/$dependency_path"; then
         echo "ok      $dependency_path populated"

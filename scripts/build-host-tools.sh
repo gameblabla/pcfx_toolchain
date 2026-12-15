@@ -28,5 +28,8 @@ build_one "$PCFX_REPO_ROOT/tools/large-game/pcfxtools/pcfx-cdlink.c" pcfx-cdlink
 # KING ADPCM encoder for tools/rainbow/rainbow_movie.py (and any sound converter).
 build_one "$PCFX_REPO_ROOT/tools/rainbow/king_adpcm_enc.c" king-adpcm-enc
 
+gcc "${host_cflags[@]}" -std=c99 -D_FILE_OFFSET_BITS=64 -D_DEFAULT_SOURCE \
+    "$PCFX_REPO_ROOT"/tools/disc/openddp/src/*.c -o "$PCFX_BIN_DIR/openddp"
+
 pcfx_hash_tree "$PCFX_BIN_DIR" > "$PCFX_TOOLCHAIN_DIR/host-tools.SHA256SUMS"
 echo "HOST    installed in $PCFX_BIN_DIR"

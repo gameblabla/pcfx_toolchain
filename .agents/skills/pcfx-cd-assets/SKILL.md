@@ -1,43 +1,30 @@
 ---
 name: pcfx-cd-assets
-description: Getting data onto and off a PC-FX disc - the bincat/lbas.h LBA mechanism, CD to RAM and CD to KRAM reads, DMA vs PIO, when CD access is safe, RAM budgeting in 2 MB, asset build pipelines, finding data through the drive's TOC before the linked LBA, and laying a disc out for pressing (Red/Yellow Book gaps, audio track 1, DDP via make master / make ddp). Use when adding assets, loading levels or graphics at runtime, when a load hangs or returns garbage, when the program no longer fits in RAM, or when a disc is going to a pressing plant.
+description: Getting data onto and off a PC-FX disc - the APPEND/lbas.h LBA mechanism, CD to RAM and CD to KRAM reads, DMA vs PIO, when CD access is safe, RAM budgeting in 2 MB, asset build pipelines, finding data through the drive's TOC before the linked LBA, and laying a disc out for pressing (Red/Yellow Book gaps, audio track 1, DDP via make master / make ddp). Use when adding assets, loading levels or graphics at runtime, when a load hangs or returns garbage, when the program no longer fits in RAM, or when a disc is going to a pressing plant.
 ---
 
 # Assets and the CD
 
 ## 1. How data gets on the disc
 
-`bincat` concatenates your program and any extra files into `out.bin` and emits
-**`lbas.h`**, a generated header giving each file's **LBA** (sector number) on the disc:
+Use `scripts/pcfx-rules.mk` and run `make cd`. Track 1 is the bundled generic
+eSpeak NG warning. Track 2 contains the boot program and all `APPEND` files in
+one MODE1/2352 track. Music starts on track 3, with two short demo WAVs by default.
+Keep the CUE and **every** referenced BIN together.
 
-```make
-cd: $(NAME).bin
-	bincat out.bin lbas.h $(NAME).bin $(ADD_FILES)
-	pcfx-cdlink cdlink.txt $(NAME)
+```sh
+make cd MODE1=1                     # MODE1/2048 fallback for CD-R testing
+make cd TRACK1_WAV=my-warning.wav   # replace the warning
+make cd CDDA_DIR=music              # replace demo tracks with sorted WAVs
+make cd CDDA_DIR=                   # omit music
+make disc-check
 ```
 
-```c
-/* lbas.h — generated, do not edit */
-typedef enum {
-    BINARY_LBA_GAME_BIN   = 2,
-    BINARY_LBA_LEVEL1_DAT = 34,
-} bincat_lbas;
-```
-
-Your code `#include "lbas.h"` and reads from those LBAs at runtime. Sectors are 2048 bytes.
-
-**The chicken-and-egg problem:** the program needs `lbas.h` to compile, but `lbas.h`
-depends on the compiled program's size. The fix in `vendor/libpcfx/examples/example.mk` is to
-run `bincat` **twice** — once to generate LBAs, then rebuild with them, then `bincat`
-again so the final image matches:
-
-```
-bincat ... ; make clean ; make all ; bincat ... ; pcfx-cdlink ...
-```
-
-If assets load from the wrong sector after you changed code size, this two-pass dance is
-what went wrong. doom-pcfx has a whole skill about the same bug class
-(`sky loads from the wrong sector`).
+Set `APPEND` before including the rules. Keep only the startup program in the BIOS
+load. The generated `build/lbas.h` counts the actual warning and the embedded
+150-sector pre-gap. The rules relink until addresses settle. Both formats carry
+2048 user bytes per sector and use identical logical addresses. Never hard-code
+the first data LBA. Use the TOC and the linked offset for relocated discs.
 
 ## 2. Reading at runtime
 
@@ -232,7 +219,7 @@ Every `scripts/pcfx-rules.mk` project has:
 make disc-check                      # report the layout and what master would change
 make master                          # $(OUT)/master/NAME.cue: pressing layout
 make ddp                             # + DDP 2.00 fileset via openddp, verified (-i -y)
-make TRACK1_WAV=warning.wav ...      # retail layout: audio track 1, data track 2 (linked in)
+make TRACK1_WAV=warning.wav ...      # override the default eSpeak warning
 make CDDA_DIR=music ...              # CD-DA tracks after the data
 ```
 

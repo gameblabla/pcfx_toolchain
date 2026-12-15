@@ -1,7 +1,7 @@
 # tools/disc — discs a pressing plant can take
 
 `pcfx_master.py` lays out a disc image built by `pcfx-cdlink` for pressing, checks it, and
-makes a DDP 2.00 fileset of it with openddp (`~/Documents/DEV/DDP/openddp`, a separate MIT project). The rules come
+makes a DDP 2.00 fileset of it with openddp (MIT source under `tools/disc/openddp`). The rules come
 from FE_game's disc builder (`pcfx/tools/mkdisc.py`, `docs/PCFX-PORT.md` "Finding the data,
 and its copy" and "Mode 2 Form 2") and the DDP work in `~/Documents/DEV/DDP` (plant reports in
 `CD.txt`, the openddp README).
@@ -47,16 +47,43 @@ its own and recovery after a disc swap.
 data-first disc, moving every data LBA by 450 sectors, as a plant's different layout would: a
 program that passes on that image finds its data through the TOC. Test images only.
 
-## Retail layout (optional)
+## Default mixed-mode layout
 
-Retail PC-FX discs start with an audio track 1 (the spoken "this is a game disc" warning).
-`make TRACK1_WAV=warning.wav` (any WAV; converted to 44.1 kHz stereo) puts it in front of the
-data track with the 2 s pre-gap linked in: `lbas.h` counts both, and rule 1 holds.
+Use `scripts/pcfx-rules.mk` and run `make cd`. Track 1 is the bundled generic
+eSpeak NG warning. Track 2 contains the boot program and all `APPEND` files in
+one MODE1/2352 track. Music starts on track 3, with two short demo WAVs by default.
+Keep the CUE and **every** referenced BIN together.
+
+```sh
+make cd MODE1=1                     # MODE1/2048 fallback for CD-R testing
+make cd TRACK1_WAV=my-warning.wav   # replace the warning
+make cd CDDA_DIR=music              # replace demo tracks with sorted WAVs
+make cd CDDA_DIR=                   # omit music
+make disc-check
+```
+
+Set `APPEND` before including the rules. Keep only the startup program in the BIOS
+load. The generated `build/lbas.h` counts the actual warning and the embedded
+150-sector pre-gap. The rules relink until addresses settle. Both formats carry
+2048 user bytes per sector and use identical logical addresses. Never hard-code
+the first data LBA. Use the TOC and the linked offset for relocated discs.
+
+Rebuild host tools after updating with `./scripts/build-host-tools.sh`. The
+warning is pre-rendered. To reproduce it from the toolkit root run
+
+```sh
+espeak-ng -s 145 -w tools/disc/warning.wav 'This is a P C F X game disc. Please stop playback before the data track.'
+```
+
+The linker pads short WAVs to four seconds before calculating addresses.
+Following FE_game's single-track layout, `finish_cd.py` adds 150 guard sectors
+and another 150 before music. Only the first music track has an embedded
+two-second pre-gap. Raw encoding starts at the physical LBA of INDEX 00.
+`SECTOR_SIZE=2048` also selects cooked output. Pressing masters use raw sectors.
 
 ## openddp
 
-`--ddp` looks for openddp in `--openddp`, `$OPENDDP`, `PATH`, then
-`../DDP/openddp/openddp` beside the toolkit. It writes `DDPID`, `DDPMS`, `PQDESCR`,
+`--ddp` uses the bundled tool built in `toolchain/bin` or an explicit override. It writes `DDPID`, `DDPMS`, `PQDESCR`,
 `IMAGE*.DAT`, `IMAGE.CUE` and `CHECKSUM.MD5`; Mode 1 is stored as 2048-byte user data (CDM 10,
 SSM 0, as Sonoris DDP Creator writes). Before a production run, ask the plant for a test
 pressing: an emulator boot of the `.cue` and a verified DDP are not proof that a plant's

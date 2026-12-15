@@ -17,7 +17,7 @@ If you catch yourself about to write anything in the left column, stop and use t
 | Palette is RGB 555 / RGB 888 / RGB332 | The HuC6261 has **512 shared palette entries**, each packed `Y8U4V4` in a 16-bit word: `Y<<8 | U<<4 | V`. Direct-color KING modes bypass this palette. See [pcfx-2d-picture] for choosing an image path and [pcfx-yuv-palette] for conversion. A screenshot rendered from a wrong RGB guess still looks like "a colour" — a vision model will not catch this. Verify numerically with [pcfx-color-verification] before trusting any colour claim. |
 | VRAM is memory-mapped at `0x8000` / `0x80000000` | **KRAM is not memory-mapped.** It is reachable *only* through KING I/O ports `0x600` (index) and `0x604` (data). `0x80000000`–`0x807FFFFF` is a memory-mapped alias of the **I/O port space** (`0x80000400` = VDC-A status, port `0x400`; `pcfxemu` `mem-handler.inc`) — not KRAM, not RAM. |
 | Poll a status bit at `0x80000004` (or the VDC status VD bit, `0x80000400` & `0x20`) for vblank | Read the **Tetsu raster counter at I/O port `0x300`**, and you must read it **twice until two reads agree** (hardware bug). VD only rises while VDC CR bit 3 is set, so one CR write turns that wait into a permanent black screen. See [pcfx-frame-timing]. |
-| Build the CD with `mkfxiso` / `cdrecord` / `mkisofs` | `bincat` then **`pcfx-cdlink`** with a `cdlink.txt`. See [pcfx-bringup]. |
+| Build the CD with `mkfxiso` / `cdrecord` / `mkisofs` | `make cd` with `scripts/pcfx-rules.mk`. See [pcfx-bringup]. |
 | There's a 3D accelerator you can use | The HuC6273 "Aurora" 3D chip exists **only on the PC-FXGA development board**, not in a retail PC-FX. **All 3D here is 100% software on the V810.** |
 | Screen is 320x224 | 256x240 at the 5 MHz dotclock (what everything here uses), or 320 wide at 7 MHz. |
 | `in.h` reads main RAM | `in.*`/`out.*` are **I/O bus only**. `in.*` from main RAM returns 0. Use `ld.*`/`st.*` for RAM. |
@@ -120,7 +120,7 @@ freestanding contract and link only its required device archive. In that case, r
 **[pcfx-freestanding-runtime]**, remove libc/libgcc assumptions deliberately, and audit
 the final map and ELF; do not merely delete libraries and hope the link is clean.
 
-Building a bootable disc is `llvm-objcopy -O binary` → `bincat` → `pcfx-cdlink`. The exact,
+Building a bootable disc is `make cd` (audio warning, one MODE1/2352 data track, CD-DA from track 3). Use `make cd MODE1=1` for MODE1/2048. The exact,
 verified sequence and a copy-paste project template are in **[pcfx-bringup]**.
 
 **Always `make clean` between A/B performance builds** — stale objects silently keep old

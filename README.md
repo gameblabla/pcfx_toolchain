@@ -146,13 +146,35 @@ sound). The player library (`src/rainbow_player.h`) is one call, `Play_Video(lba
 the movie through the drive's TOC before falling back to the linked LBA. `make validate`
 gates it in the headless emulator.
 
+## Mixed-mode discs
+
+Build the host tools with `./scripts/build-host-tools.sh`. Disc generation uses Python 3 with NumPy.
+
+Use `scripts/pcfx-rules.mk` and run `make cd`. Track 1 is the bundled generic
+eSpeak NG warning. Track 2 contains the boot program and all `APPEND` files in
+one MODE1/2352 track. Music starts on track 3, with two short demo WAVs by default.
+Keep the CUE and **every** referenced BIN together.
+
+```sh
+make cd MODE1=1                     # MODE1/2048 fallback for CD-R testing
+make cd TRACK1_WAV=my-warning.wav   # replace the warning
+make cd CDDA_DIR=music              # replace demo tracks with sorted WAVs
+make cd CDDA_DIR=                   # omit music
+make disc-check
+```
+
+Set `APPEND` before including the rules. Keep only the startup program in the BIOS
+load. The generated `build/lbas.h` counts the actual warning and the embedded
+150-sector pre-gap. The rules relink until addresses settle. Both formats carry
+2048 user bytes per sector and use identical logical addresses. Never hard-code
+the first data LBA. Use the TOC and the linked offset for relocated discs.
+
 ## Discs for pressing
 
 `tools/disc/pcfx_master.py` (any project: `make disc-check`, `make master`, `make ddp`) lays a
 `pcfx-cdlink` disc out the way a pressing plant takes it: 2 s pre-gaps on mode changes, a 2 s
 post-gap of empty sectors after the data, 4 s minimum tracks, raw MODE1/2352 sectors, then a
-DDP 2.00 fileset through openddp. `TRACK1_WAV=` gives the retail layout (an audio track 1 in
-front of the data track). Rules and evidence: `tools/disc/README.md`.
+DDP 2.00 fileset through the bundled openddp. Rules and evidence: `tools/disc/README.md`.
 
 ## PC-FXGA / HuEXE
 

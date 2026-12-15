@@ -40,7 +40,7 @@ examples/rainbow-movie/src/rainbow_disc.c). A plant may lay the disc out differe
 moving every data LBA by 450 sectors, as a plant's different layout would. Only for testing that a
 program finds its data through the TOC; never for a release.
 
---ddp runs openddp (env OPENDDP, PATH, or ../DDP/openddp/openddp next to the toolkit):
+--ddp runs openddp (env OPENDDP, toolchain/bin, or PATH next to the toolkit):
 `openddp --no-postgap -c -m NAME OUTDIR/NAME.cue DDPDIR` (the post-gap is already in the image),
 then `openddp -i -y DDPDIR` to verify it.
 """
@@ -359,15 +359,23 @@ def master(tracks, catalog, out_dir, name, cooked, relocate_test):
         given_pregap_in_file = t.indexes[1] - start_in_file
         fn = '%s_t%02d.bin' % (name, number)
         index01 = lba + new_pregap
-        if t.mode.startswith('MODE1') and not cooked:
-            mode = 'MODE1/2352'
+        if t.mode.startswith('MODE1'):
+            mode = 'MODE1/2048' if cooked else 'MODE1/2352'
         else:
             mode = t.mode
         with open(out_dir / fn, 'wb') as f:
             if t.mode.startswith('MODE1'):
-                data = user_data(t, read_sectors(t, start_in_file, given_pregap_in_file + body))
-                data = bytes((new_pregap - given_pregap_in_file) * 2048) + data + bytes(tail * 2048)
-                f.write(data if cooked else mode1_raw(data, lba))
+                before = new_pregap - given_pregap_in_file
+                count = given_pregap_in_file + body
+                for pos in range(0, before + count + tail, 4096):
+                    end = min(pos + 4096, before + count + tail)
+                    first = max(0, pos - before)
+                    size = max(0, min(count, end - before) - first)
+                    data = bytes(max(0, min(end, before) - pos) * 2048)
+                    if size:
+                        data += user_data(t, read_sectors(t, start_in_file + first, size))
+                    data = data.ljust((end - pos) * 2048, b'\0')
+                    f.write(data if cooked else mode1_raw(data, lba + pos))
             else:
                 if t.mode != 'AUDIO':
                     raise SystemExit('pcfx_master: track %d %s: only Mode 1 data tracks are re-laid; '
@@ -399,8 +407,9 @@ def master(tracks, catalog, out_dir, name, cooked, relocate_test):
 
 
 def find_openddp(explicit):
-    for candidate in (explicit, os.environ.get('OPENDDP'), shutil.which('openddp'),
-                      str(Path(__file__).resolve().parents[3] / 'DDP' / 'openddp' / 'openddp')):
+    for candidate in (explicit, os.environ.get('OPENDDP'),
+                      str(Path(__file__).resolve().parents[2] / 'toolchain' / 'bin' / 'openddp'),
+                      shutil.which('openddp')):
         if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
             return candidate
     return None
@@ -409,7 +418,7 @@ def find_openddp(explicit):
 def make_ddp(cue, ddp_dir, name, openddp):
     tool = find_openddp(openddp)
     if not tool:
-        raise SystemExit('pcfx_master: openddp not found (--openddp, OPENDDP, PATH, or ../DDP/openddp/openddp)')
+        raise SystemExit('pcfx_master: openddp not found (--openddp, OPENDDP, toolchain/bin, or PATH)')
     if ddp_dir.exists():
         shutil.rmtree(ddp_dir)
     ddp_dir.mkdir(parents=True)

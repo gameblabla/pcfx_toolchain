@@ -113,7 +113,7 @@ how the upload knows what to erase.
   Writes `cube_pair.ppm` (the 256x480 frame's Y).
 - `tools/gen_sin.py` - bakes `src/sin_table.h`. `tools/bench.py` - fields per picture
   from `pcfx-headless --ram-csv` (`make bench`).
-- `make cd` builds `cube3d.cue` via bincat + pcfx-cdlink.
+- `make cd` builds `cube3d.cue` with the shared mixed-mode rules (MODE1=1 selects 2048).
 
 ### The frame, step by step
 

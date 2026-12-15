@@ -297,7 +297,7 @@ make -C examples/rainbow-movie validate          # the gate (8.5); then `make dd
 Knobs: `SECTORS=8` (video sectors a picture; **7 is the fallback** if a console holds
 pictures at 8), `FIT=contain|stretch|crop` (into the 4:3 frame; contain letterboxes 16:9),
 `RATE=0|1` (ADPCM rate code), `GAIN_DB=`, `AUDIO=0`, `MAX_SECONDS=` (quick tests),
-`TRACK1_WAV=` (retail-style audio track 1). The encoder alone:
+`TRACK1_WAV=warning.wav` (override the eSpeak warning), `MODE1=1` (2048 fallback). The encoder alone:
 `python3 tools/rainbow/rainbow_movie.py IN OUT.rmv --sectors 8 --preview p.png --report r.json`.
 
 In your own program: copy `src/rainbow_player.[ch]` and `src/rainbow_disc.[ch]`, append the

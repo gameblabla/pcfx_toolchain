@@ -457,6 +457,7 @@ static int write_audio_bin(const char *path, const int16_t *pcm, size_t frames, 
     FILE *f = fopen(path, "wb");
     uint64_t bytes = (uint64_t)frames * 4u;
     uint64_t padded = ((bytes + CD_AUDIO_SECTOR - 1u) / CD_AUDIO_SECTOR) * CD_AUDIO_SECTOR;
+    if(padded < 300u * CD_AUDIO_SECTOR) padded = 300u * CD_AUDIO_SECTOR;
     if(!f) { perror(path); return -1; }
     if(pregap_sectors && write_zeroes(f, (uint64_t)pregap_sectors * CD_AUDIO_SECTOR) != 0) {
         fclose(f);
@@ -472,52 +473,27 @@ static int write_audio_bin(const char *path, const int16_t *pcm, size_t frames, 
     return 0;
 }
 
-/* Return 1 if binpath exists and is newer than wavpath (mtime comparison). */
-static int bin_is_fresh(const char *wavpath, const char *binpath)
-{
-    struct stat sw, sb;
-    if(stat(wavpath, &sw) != 0 || stat(binpath, &sb) != 0) return 0;
-    /* use st_mtime; on Linux st_mtim gives nanoseconds but we only need seconds */
-    return sb.st_mtime > sw.st_mtime;
-}
-
-/* Decode wavpath, resample to CD audio, and write binpath, optionally with
-   pregap_sectors of silence physically embedded ahead of the real audio.
-   If the bin already exists and is newer than the wav, skip conversion and
-   just measure the existing bin.  Returns 0 on success. */
+/* Always reconvert: source directory and embedded gap may have changed. */
 static int convert_wav_to_cd_bin_pregap(const char *wavpath, const char *binpath,
                                         uint32_t pregap_sectors, uint32_t *out_sectors)
 {
-    if(bin_is_fresh(wavpath, binpath)) {
-        /* Reuse existing bin — just measure its size for the sector count. */
-        struct stat sb;
-        if(stat(binpath, &sb) == 0 && sb.st_size > 0) {
-            if(out_sectors)
-                *out_sectors = (uint32_t)(((uint64_t)sb.st_size + CD_AUDIO_SECTOR - 1u) / CD_AUDIO_SECTOR);
-            printf("CDDA (cached): %s\n", binpath);
-            return 0;
-        }
-    }
+    float *fbuf = NULL;
+    int16_t *pcm = NULL;
+    size_t in_frames = 0, out_frames = 0;
+    uint32_t rate = 0;
 
-    {
-        float *fbuf = NULL;
-        int16_t *pcm = NULL;
-        size_t in_frames = 0, out_frames = 0;
-        uint32_t rate = 0;
-
-        if(wav_load_stereo_float(wavpath, &fbuf, &in_frames, &rate) != 0) return -1;
-        if(resample_to_cd_s16(fbuf, in_frames, rate, &pcm, &out_frames) != 0) {
-            free(fbuf);
-            return -1;
-        }
+    if(wav_load_stereo_float(wavpath, &fbuf, &in_frames, &rate) != 0) return -1;
+    if(resample_to_cd_s16(fbuf, in_frames, rate, &pcm, &out_frames) != 0) {
         free(fbuf);
-        if(write_audio_bin(binpath, pcm, out_frames, pregap_sectors) != 0) { free(pcm); return -1; }
-        free(pcm);
-        if(out_sectors)
-            *out_sectors = pregap_sectors +
-                (uint32_t)(((uint64_t)out_frames * 4u + CD_AUDIO_SECTOR - 1u) / CD_AUDIO_SECTOR);
-        return 0;
+        return -1;
     }
+    free(fbuf);
+    if(write_audio_bin(binpath, pcm, out_frames, pregap_sectors) != 0) { free(pcm); return -1; }
+    free(pcm);
+    if(out_sectors)
+        *out_sectors = pregap_sectors + (out_frames < 300u * 588u ? 300u :
+            (uint32_t)(((uint64_t)out_frames * 4u + CD_AUDIO_SECTOR - 1u) / CD_AUDIO_SECTOR));
+    return 0;
 }
 
 static int convert_wav_to_cd_bin(const char *wavpath, const char *binpath, uint32_t *out_sectors)
@@ -762,7 +738,9 @@ int main(int argc, char *argv[])
     WavEntry wav_entries[MAX_WAV_FILES];
     int wav_count = 0;
     int di;
-    if(cddadir[0]) {
+    if(strcmp(cddadir, "-") == 0) {
+        /* Explicitly omit music, even when a music directory exists. */
+    } else if(cddadir[0]) {
         if(!scan_wav_dir(cddadir, wav_entries, &wav_count)) {
             fprintf(stderr, "cddadir: cannot open directory: %s\n", cddadir);
             return EXIT_FAILURE;
@@ -822,15 +800,6 @@ int main(int argc, char *argv[])
            the embedded pregap - every later audio-to-audio splice gets none. */
         int needs_pregap = track1audio[0] && (i == 0);
         snprintf(wavpath, sizeof(wavpath), "%s/%s", wav_entries[i].dir, wav_entries[i].name);
-        /* Keyed by the wav's own stem, NOT track_num: track_num is positional
-           and shifts whenever the track layout changes (e.g. adding/removing
-           track1audio moves every CD-DA track up or down by one). Naming the
-           cache file after the track number let a stale bin from a previous
-           layout - still newer than its wav per mtime - get silently reused
-           under a NEW track number, splicing a different song's audio onto
-           that track. Naming it after the source file's identity instead
-           means bin_is_fresh() below can only ever compare a wav against the
-           bin that was actually converted from it. */
         cleanup_wav_stem(wav_entries[i].name, stem, sizeof(stem));
         snprintf(binpath, sizeof(binpath), "%s_%s.bin", argv[2], stem);
         if(convert_wav_to_cd_bin_pregap(wavpath, binpath, needs_pregap ? DATA_PREGAP_SECTORS : 0, &sectors) != 0) {

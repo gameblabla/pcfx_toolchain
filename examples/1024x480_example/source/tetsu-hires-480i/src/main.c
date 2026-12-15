@@ -156,7 +156,7 @@ static void select_field(unsigned field)
 
 static void set_tetsu(unsigned half_shift,unsigned show_overlay)
 {
-    tetsu_set_video_mode(half_shift ? TETSU_LINES_UNKNOWN : TETSU_LINES_INTERLACED,
+    tetsu_set_video_mode(half_shift ? TETSU_LINES_INTERLACED_HALFDOT : TETSU_LINES_INTERLACED,
                          0,TETSU_DOTCLOCK_7MHz,
                          TETSU_COLORS_256,TETSU_COLORS_16,
                          show_overlay,0,1,0,0,0,0);

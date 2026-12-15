@@ -43,7 +43,7 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | Link errors, bad CD image | **pcfx-bringup** |
 | Adding assets, loading at runtime, out of RAM | **pcfx-cd-assets** |
 | **Put a video (mp4/mkv) on a disc**, FMV intro/cutscene with sound, `Play_Video` | **pcfx-rainbow §8** (`examples/rainbow-movie`: drop it in `input/`, `make`), then pcfx-audio §1b |
-| Disc going to a **pressing plant**, DDP, audio track 1, gaps; data found on a CD-R but not on a pressed disc | **pcfx-cd-assets §7–§8** (TOC-first lookup; `make master` / `make ddp`; `tools/disc/README.md`) |
+| Mixed-mode discs, MODE1/2352 or MODE1/2048, disc going to a **pressing plant**, DDP, audio track 1, gaps; data found on a CD-R but not on a pressed disc | **pcfx-cd-assets §7–§8** (TOC-first lookup; `make master` / `make ddp`; `tools/disc/README.md`) |
 | Strict renderer: no newlib/libc, float, int64, software helpers, timer or IRQ handler | **pcfx-freestanding-runtime** |
 
 ### It draws the wrong thing

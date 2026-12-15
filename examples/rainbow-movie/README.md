@@ -26,7 +26,7 @@ a TOC-first disc lookup taken from FE_game.
 
 Make variables: `INPUT=` (default: first video in `input/`, else the test clip),
 `SECTORS=8`, `FIT=contain`, `RATE=0` (1 = half-rate sound), `GAIN_DB=0`, `AUDIO=0` (no sound),
-`MAX_SECONDS=` (encode only the start), `TRACK1_WAV=` (an audio track 1 as on retail discs),
+`MAX_SECONDS=` (encode only the start), `TRACK1_WAV=warning.wav` (replace the default eSpeak track), `MODE1=1` (2048 fallback),
 `FRAMES=` (for `make run`). Paths may not contain spaces (Make): rename or symlink.
 
 Encoding runs one chunk per core: the 12-second test clip (13 chunks) takes ~20 s on 16

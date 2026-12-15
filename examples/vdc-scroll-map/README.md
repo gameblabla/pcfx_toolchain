@@ -1,8 +1,7 @@
 # VDC hardware-scrolled map
 
-This uses `map_test/scene1_section_1_map.png`, a 514×24 grid of 8×8 cells, and its
-16×8 metatile atlas as the source art. The packer deduplicates the preview into 96
-HuC6270 tiles and assigns one 16-colour VDC palette group.
+This uses the bundled `map.png`, a 514×24 grid of 8×8 cells. The packer deduplicates
+the preview and assigns one 16-colour VDC palette group.
 
 With no input the map scrolls right by one pixel per field and wraps at the source
 width. Any pad input stops autoplay; left or right pans manually. RUN resumes autoplay. The map
