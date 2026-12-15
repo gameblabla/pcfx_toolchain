@@ -13,6 +13,9 @@ build machine; nothing runs on the V810.
 | `pcfv.py` | `PCFV0001` sector container (video frames + interleaved MP2) shared by authoring, repair, and inspection. |
 | `test_rainbow.py` | Host regression tests: byte-identical to Doom's encoder, strict framing, legacy rejection + lossless repair, null runs, container limits. |
 | `validate_still.py` | Emulator gate for a still/pan disc: pan shift, whole-picture error, worst-macroblock error (strip starvation). Used by `examples/rainbow-still`. |
+| `rainbow_movie.py` | Any ffmpeg input -> `RMV1` movie for `examples/rainbow-movie`: 256x480i (two RAINBOW frames a picture), 14.985 pictures/s, per-chunk scale search, KING ADPCM stereo. Port of XenoSaga's `tools/assets/mkmovie.py` (2026-12-10) with an ffmpeg front end in place of the PS2 PSS/IPU readers. |
+| `king_adpcm_enc.c` | KING 4-bit ADPCM encoder (pcfxemu's decoder model, greedy closed-loop). Output is byte-identical to FE_game's `pcfx/tools/adpcm_enc.c` (checked 2026-12-15 at rate codes 0 and 1, raw and normalised, less FE's appended 10 ms of silence). Installed as `toolchain/bin/king-adpcm-enc`. |
+| `validate_movie.py` | Emulator gate for a movie disc: the player's counters from a RAM log (through the linker map), both voices' sound, a mid-movie screenshot against the host decode. Proven to fail on an over-rate stream (12 sectors a picture: 420 held fields, 13 late sound chunks). |
 
 `rainbow_codec.py` produces byte-identical streams to Doom PC-FX's
 `gen_pcfx_rainbow_bg.py` (checked by `test_rainbow.py` at scales 0, 5 and 15; verified

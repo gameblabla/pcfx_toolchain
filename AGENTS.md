@@ -25,7 +25,11 @@ headless testing.
   `append` assets, LBA headers, and optional CD-DA tracks.
 - `examples/` — small bring-up, HuEXE, large-CD-asset, and RAINBOW still/pan projects.
 - `tools/rainbow/` — RAINBOW (HuC6271) still/video encoder, strict inspector, legacy
-  repair, host tests, and the still-image emulator gate (`PCFX_Skills/pcfx-rainbow`).
+  repair, host tests, the still-image emulator gate, the movie encoder
+  (`rainbow_movie.py`: mp4/mkv -> 256x480i + KING ADPCM stereo), the KING ADPCM encoder
+  and the movie emulator gate (`PCFX_Skills/pcfx-rainbow`).
+- `tools/disc/` — `pcfx_master.py`: Red/Yellow Book layout for pressing, checks, and DDP
+  filesets through openddp (`make master` / `make ddp`; `PCFX_Skills/pcfx-cd-assets`).
 - `scripts/` — dependency checks, builds, emulator execution, and release packaging.
 
 ## Non-negotiable facts
@@ -67,7 +71,9 @@ PCFX_BIOS_DIR=/path/to/bios ./scripts/run-headless.sh \
 ```
 
 For a new project, use `scripts/new-project.sh NAME DEST` and begin from the verified
-bring-up template. For a large game, keep only the boot program in the BIOS-loaded
+bring-up template. For FMV, start from `examples/rainbow-movie` (drop a video in `input/`).
+A disc meant for pressing is laid out by `make master` / `make ddp` (`tools/disc/README.md`),
+and its program finds data through the drive's TOC first, linked LBAs only as a fallback. For a large game, keep only the boot program in the BIOS-loaded
 region and put large data behind `append` in `cdlink.txt`; inspect the generated LBA
 header before writing a loader.
 

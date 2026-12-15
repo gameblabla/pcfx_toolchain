@@ -97,7 +97,7 @@ static inline int FixedMul(int a, int b)   /* 16.16 * 16.16 -> 16.16 */
 }
 ```
 
-**Divides are the enemy**: 36–38 cycles each, and a perspective-correct mapper wants one
+**Divides are the enemy**: 37–39 cycles each, and a perspective-correct mapper wants one
 per pixel. Standard mitigations, all used here:
 
 - **Subdivide spans** (8 or 16 pixels) and divide once per subdivision, interpolating
@@ -105,7 +105,7 @@ per pixel. Standard mitigations, all used here:
 - **Reciprocal tables** for `1/z` over a limited range.
 - **Cheap magnitude/reciprocal approximations for rejection tests only**, keeping exact
   arithmetic for final geometry.
-- Remember: a load right after a `mul`/`div` pays **no** load-use penalty. Schedule a
+- Remember: a load right after a `mul`/`div` pays **no** load issue penalty. Schedule a
   dependent load there.
 
 ## 5. The rasterizer

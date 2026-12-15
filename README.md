@@ -137,6 +137,23 @@ ones are `bake_wad.py`, `gen_pcfx_packs.py`, `gen_pcfx_cdassets.py`, `lz4_block.
 `pcfx_sum32.py`, and the V810/KING profiler readers. See
 `examples/large-cd-assets/README.md` for a minimal streamed-data build.
 
+## Movies (RAINBOW FMV)
+
+`examples/rainbow-movie/` turns any mp4/mkv dropped into its `input/` folder into a bootable
+disc that plays it: 256×480 interlaced RAINBOW video at 8 sectors a picture with KING ADPCM
+stereo sound (`tools/rainbow/rainbow_movie.py` encodes it, `king_adpcm_enc.c` codes the
+sound). The player library (`src/rainbow_player.h`) is one call, `Play_Video(lba)`, and finds
+the movie through the drive's TOC before falling back to the linked LBA. `make validate`
+gates it in the headless emulator.
+
+## Discs for pressing
+
+`tools/disc/pcfx_master.py` (any project: `make disc-check`, `make master`, `make ddp`) lays a
+`pcfx-cdlink` disc out the way a pressing plant takes it: 2 s pre-gaps on mode changes, a 2 s
+post-gap of empty sectors after the data, 4 s minimum tracks, raw MODE1/2352 sectors, then a
+DDP 2.00 fileset through openddp. `TRACK1_WAV=` gives the retail layout (an audio track 1 in
+front of the data track). Rules and evidence: `tools/disc/README.md`.
+
 ## PC-FXGA / HuEXE
 
 `tools/hu_exe.py` converts V810 ELF `PT_LOAD` segments into the `HuEXE001` executable

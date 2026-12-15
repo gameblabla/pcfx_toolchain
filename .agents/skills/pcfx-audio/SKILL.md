@@ -1,6 +1,6 @@
 ---
 name: pcfx-audio
-description: PC-FX sound - KING ADPCM sample playback (channels, KRAM banks, rates), the PSG/soundbox, and CD-DA music via the SCSI/CD path. Use when adding sound effects or music, when audio plays at the wrong pitch or as garbage, or when audio and graphics fight over KRAM.
+description: PC-FX sound - KING ADPCM sample playback (channels, KRAM banks, rates), streaming stereo ADPCM rings (movie sound, 31468.5 Hz = 525 samples a field, the king-adpcm-enc encoder), the PSG/soundbox, and CD-DA music via the SCSI/CD path. Use when adding sound effects or music, when audio plays at the wrong pitch or as garbage, or when audio and graphics fight over KRAM.
 ---
 
 # Audio
@@ -42,6 +42,33 @@ against `vendor/pcfxemu/mednafen/pcfx/king.c` rather than trusting a constant, a
 **KRAM budget.** The sample bank shares the page with your framebuffer and RAINBOW —
 this is a real constraint, not a theoretical one (doom-pcfx had ~1389 words of margin).
 Add a `_Static_assert` on the bank size. See [pcfx-kram-layout].
+
+## 1b. Streaming stereo ADPCM (movies, long music): `examples/rainbow-movie`
+
+The RAINBOW movie player streams both voices as **rings** in KRAM page 1 while the CD
+reads video; the shape (XenoSaga `movie.c`, emulator-verified, not yet on a console):
+
+| Step | Registers / calls |
+|---|---|
+| reset both decoders, wait **two raster steps** (a reset is sampled at −HSYNC), release | `adpcm_set_control(rate, 1, 1, 1, 1)` → wait → `adpcm_set_control(rate, 1, 1, 0, 0)` |
+| ring mode, no interrupts | `0x51` / `0x52` = 1 |
+| ring bounds per voice | `0x58`/`0x5C` = start >> 8; `0x59`/`0x5D` = end word (32-bit write); `0x5A`/`0x5E` = (start + len/2) >> 6 |
+| pan | `adpcm_set_volume(0, 63, 0)` (left), `adpcm_set_volume(1, 0, 63)` (right) |
+| start both on one field | `0x50` = `3 \| rate << 2` from the field interrupt that shows picture 0 |
+| stop | `0x50` = 0, `0x51`/`0x52` = 0, decoders held in reset, read `0x53` |
+
+- **Rate code 0 = 31468.5 Hz = exactly 525 samples a field** (master clock / 682.5:
+  the field clock's own crystal, so sound and a field-timed picture cannot drift). Rate 1 is
+  half. Resample with soxr to 31469 Hz.
+- Refill: the CPU copies each chunk's sound into the ring at its place in the stream
+  (`sum of earlier chunks' words mod ring length`), never more than three chunks ahead of
+  the voice; a chunk copied after its time counts as **late sound** (the gate checks 0).
+- Encoder: `tools/rainbow/king_adpcm_enc.c` (`toolchain/bin/king-adpcm-enc RATE [--normalize]
+  < mono.s16le > out`): pcfxemu's decoder model, greedy closed loop, four 4-bit codes per
+  word, first sample in bits 0..3; byte-identical to FE_game's `adpcm_enc`. The level is kept
+  (only halved into 15 bits); `--normalize` raises quiet effects.
+- Check stereo with `pcfx-headless --wav`: an FFT of each channel against the source (the
+  example's test clip puts 440 Hz left, 660 Hz right).
 
 ## 2. CD-DA music
 

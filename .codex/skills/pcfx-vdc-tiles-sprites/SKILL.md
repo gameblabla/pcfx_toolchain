@@ -218,6 +218,24 @@ drops sprites on that line. With two chips you have two budgets; splitting a bus
 across both chips is a legitimate technique when preserving the object matters more than
 perfect order. Check that the second chip's background will not obscure it.
 
+## 8. Sprite-bank ownership, modal overlays, and subtitle palettes
+
+When a game shares sprite VRAM across the player, NPCs, enemies, effects, and modals:
+
+- **Keep concurrent actor banks strictly disjoint.** A single-actor player only displays one
+  pose at a time; compacting player VRAM to 2 slots (idle + active dynamic pose) frees
+  dedicated 16-cell banks for room NPCs and effects so an NPC never overwrites an enemy
+  bank in the same room (which makes the enemy render as a floating clone of the NPC).
+- **Blank SAT and wait a VBlank before modal VRAM overwrites.** Before a Continue / Game
+  Over / dialog overlay writes tiles into gameplay sprite banks, clear both VDC0 and VDC1
+  SATs and wait one VBlank so live sprites never flash modal tile garbage. On exit, restore
+  **every** overwritten bank (e.g. via full sprite-bank reload), not just the first bank.
+- **Protect sprite subtitle palettes when VDC BG and Sprites share `256..511`.** If a
+  story cutscene puts a KING BG0 room backplate in `0..255` and redirects both VDC BG and
+  VDC Sprites to `256..511`, movie palette updates will overwrite low sprite subpalettes.
+  Assign subtitle sprites to subpalette 15 (`496..498`), re-apply those entries after every
+  palette update/fade, and use 8-neighbour dilation for solid 1px black outlines.
+
 ## Related
 
 [pcfx-yuv-palette] · [pcfx-frame-timing] · [pcfx-input] · [pcfx-king-framebuffer].

@@ -1,6 +1,6 @@
 ---
 name: pcfx-cd-assets
-description: Getting data onto and off a PC-FX disc - the bincat/lbas.h LBA mechanism, CD to RAM and CD to KRAM reads, DMA vs PIO, when CD access is safe, RAM budgeting in 2 MB, and asset build pipelines. Use when adding assets, loading levels or graphics at runtime, when a load hangs or returns garbage, or when the program no longer fits in RAM.
+description: Getting data onto and off a PC-FX disc - the bincat/lbas.h LBA mechanism, CD to RAM and CD to KRAM reads, DMA vs PIO, when CD access is safe, RAM budgeting in 2 MB, asset build pipelines, finding data through the drive's TOC before the linked LBA, and laying a disc out for pressing (Red/Yellow Book gaps, audio track 1, DDP via make master / make ddp). Use when adding assets, loading levels or graphics at runtime, when a load hangs or returns garbage, when the program no longer fits in RAM, or when a disc is going to a pressing plant.
 ---
 
 # Assets and the CD
@@ -189,6 +189,69 @@ setting after the transfer, and choose a bounce range that cannot overlap a live
 ADPCM, RAINBOW or renderer allocation.
 
 For the complete shared-rig animation pipeline, read `pcfx-character-animation`.
+
+## 7. Finding data on a pressed disc: the drive's TOC first
+
+`lbas.h` holds the LBAs **of the image you built**. A pressing plant's premastering may
+lay the disc out differently (a 2 s gap added or dropped moves every sector behind it;
+CD-R burners differ too). Programs on a disc meant for pressing find their data the way
+the BIOS finds the boot track:
+
+1. **READ TOC** (0x43, MSF, start track 0, allocation 0x324: the drive builds the whole
+   list including the lead-out AA and cuts it to the allocation, so ask once with room for
+   99 tracks). Validate the *whole* list before using any of it (track numbers in order,
+   MSF ascending, ≥ 150, AA last) — FE_game `pfx_cd.c` `toc_attempt`. Control bit 2 marks a
+   data track; its INDEX 01 LBA = MSF − 150.
+2. Data = **first data track + (linked LBA − linked data-track LBA)**. The linked data
+   track is the boot program's `BINARY_LBA_…_PROGRAM_BIN − 2` (pcfx-cdlink puts two boot
+   sectors in front of it, and counts an audio track 1 and its pre-gap when present).
+3. Only if that fails: the linked LBA, then ± 150 and ± 300 sectors.
+4. Check every candidate by a header/magic in its first sector; never trust a guessed LBA.
+
+Reusable code: `examples/rainbow-movie/src/rainbow_disc.c` (`Disc_DataTracks`,
+`Disc_Locate`, `Disc_ReadToKram`). FE_game goes further: a second copy of its archive in
+tracks of its own (read when a sector fails its sum), marker sectors naming each extra
+track, and endless recovery after a disc is taken out (`FE_game docs/PCFX-PORT.md`).
+
+Tested (pcfx-headless, 2026-12-15): a disc whose data track was moved 450 sectors **after**
+linking (`pcfx_master.py --relocate-test`) is found through the TOC and plays; the same
+program built without the TOC step (`-DRAINBOW_TEST_NO_TOC`) does not find its data.
+
+**SCSI during display-critical work.** libgamefx's `eris_scsi_*` / `eris_cd_read*` run a
+whole command or answer with interrupts off. If a line or field interrupt must stay on time
+while the drive works (a movie, a raster effect), send commands and read answers a byte at a
+time with only each byte's KING pair interrupt-atomic (`rainbow_disc.c` `drive_command` /
+`drive_byte_in`, from XenoSaga/FE_game `hand_over` / `byte_in`; console finding
+2026-12-07: the library's long interrupts-off stretches showed as a black band).
+
+## 8. Discs for pressing: `make master`, `make ddp`
+
+Every `scripts/pcfx-rules.mk` project has:
+
+```sh
+make disc-check                      # report the layout and what master would change
+make master                          # $(OUT)/master/NAME.cue: pressing layout
+make ddp                             # + DDP 2.00 fileset via openddp, verified (-i -y)
+make TRACK1_WAV=warning.wav ...      # retail layout: audio track 1, data track 2 (linked in)
+make CDDA_DIR=music ...              # CD-DA tracks after the data
+```
+
+`tools/disc/pcfx_master.py` (rules from FE_game's `mkdisc.py` and the DDP notes; full table
+in `tools/disc/README.md`):
+
+- a data track behind another mode starts with a **2 s pre-gap** — for the first data track it
+  must be *linked in* (`TRACK1_WAV`), never added afterwards (that would move linked LBAs);
+- an audio track behind data gets its 2 s pre-gap;
+- the last data track ends with **150 empty sectors** (a plant zeroed the last 150 sectors of a
+  data track, taking them for the post-gap — Dreamcast pressing, `~/Documents/DEV/DDP/CD.txt`;
+  never let real data sit there);
+- every track ≥ 4 s; no all-zero CATALOG; Mode 1 written as raw MODE1/2352 (EDC + P/Q);
+- warns on Mode 2 Form 1 (HOFA premastering does not take it) and on discs over 74 minutes.
+
+It never moves the first data track's sectors; tracks behind the data move, and CD-DA is
+found by track number (pcfx-cdlink's `cddaheader` names numbers, not LBAs). openddp runs with
+`--no-postgap` because the post-gap is already in the image. A verified DDP and an emulator
+boot are **not** proof that a plant keeps every sector: ask for a test pressing.
 
 ## Related
 

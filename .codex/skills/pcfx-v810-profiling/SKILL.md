@@ -126,9 +126,10 @@ space evict each other forever regardless of how much cache is "free".
 - `miss(tag)` = a different address claimed the line — the *conflict* miss you can
   fix by moving code (see §4).
 - `miss(subblock)` = right line, wrong half — usually just cold streaming.
-- **0.749% looks tiny but is not the whole cost**: each miss is +2 cycles *plus* a
-  DRAM refill, and refills show up again in the DRAM block. Judge by
-  `cyc/field`, never by miss-rate.
+- **0.749% looks tiny but is not the whole cost**: in the current pcfxemu a miss is a
+  4-word burst whose first word comes ~11 clk after the request (+3 on a DRAM page
+  change), the next words 1 clk apart ([pcfx-v810-cpu-model] §3). The "+2 each" in old
+  reports is the pre-2026-12 model. Judge by `cyc/field`, never by miss-rate.
 
 ```
 -- conditional branches --
@@ -148,8 +149,10 @@ between compare and branch reclaims 2 cyc each
 ```
 
 **This is usually the single biggest free win, and the compiler will not do it for
-you.** The V810 stalls +2 cycles when a branch reads flags written by the immediately
-preceding instruction. Here 99.6% of branches stall, costing **18.6% of every frame**.
+you.** (This sample is from the older model.) The current pcfxemu, fitted to the
+console (hwtest4 p3), makes a branch wait until the flags are ready: 2 clk after an ALU
+writer ends, 3 after a shift/mul. So one `nop` between them does not help; *useful*
+work there does. The same profiler line now counts clocks waited, not a fixed +2. Here 99.6% of branches stall, costing **18.6% of every frame**.
 The fix is to schedule *one flag-neutral instruction* between the compare and the
 branch — a `MOV`, a load for the next iteration, an address computation. See §5.
 
@@ -188,8 +191,10 @@ instruction you can execute.** Every `in.h` to a KING/VDC/Tetsu port is ~6 cycle
 Reading a port in a loop, or re-reading the raster you already have, is real money.
 Cache port values in registers; batch KING writes.
 
-`LD_H` at CPI 3.05 vs `CMP_I` at 1.01 shows the load-use stall: a load whose result is
-used by the next instruction stalls. Separate the load from its consumer.
+`LD_H` at CPI 3.05 vs `CMP_I` at 1.01 is the load issue penalty (+2 after a non-load).
+A loaded value used by the next ALU op does **not** stall; a load whose *base register*
+was just written does (3 clk after an ALU write, 4 after a load, [pcfx-v810-cpu-model]
+§7). A CPI well above 3 on loads means address chains or a store just before.
 
 ```
 -- 2 KiB DRAM page penalties (+3 cyc each) --
@@ -341,30 +346,41 @@ field-count histogram is what the player sees, and it is quantized to 60/N (see
 
 ## 8. Per-instruction cycle trace and offline replay (`make ktrace`, `make kwait`)
 
-The bucket profiler above sums cycles per 32 bytes. For a per-instruction account, and for the CPU's stalls at KING
-writes, record a cycle trace (a pcfxemu profiler build with `V810_KTRACE_OUT`, pcfxemu 317f2c6+) and replay it with
-`tools/v810sim` (README there):
+The bucket profiler above sums cycles per 32 bytes. For a per-instruction account, for the CPU's stalls at KING writes and
+for the load-address waits, record a cycle trace (a pcfxemu profiler build with `V810_KTRACE_OUT`, trace format v2 —
+pcfxemu `docs/v810-ktrace.md`; v1 files are refused) and replay it with `tools/v810sim` (README there):
 
 ```sh
-make ktrace KTRACE_AT=3000 KTRACE_FIELDS=4 KTRACE_ARGS="--pad SELECT"    # PCFX_HEADLESS_PROF=.../pcfx-headless-prof
+make ktrace KTRACE_AT=3000 KTRACE_FIELDS=8 KTRACE_ARGS="--pad SELECT"    # PCFX_HEADLESS_PROF=.../pcfx-headless-prof
 make kwait KWAIT_ARGS="--annotate myloop --try-uncached 4" KWAIT_SIM="--latch 16"
+python3 -I tools/v810sim/v810sim.py TRACE.kt --elf PROG.elf -- --no-agen all   # one what-if, per function
 ```
 
-- The replay must print `identity: ... (exact)`: it reproduces the emulator's clock instruction for instruction before
-  it reports anything. Every cycle then has an owner: fetch (refill / cache-off), flag stall, KRAM-latch stall, other
-  KING-bus waits, loads behind I/O writes, DRAM page changes, DRAM write queue.
+- **Check the replay first.** `identity:` must reproduce the trace's clock. Roam fields 3000..3007 (2026-12-13) give
+  4 KING-bus writes off by 20 clk of 2.87 M: that is the residue, not an error to chase. Also check
+  `load-address wait model: 0 of N ... differ`: the replay recomputes each load's wait from the writer timeline and must
+  agree with the emulator on all of them. A larger count means the trace and the replay disagree about register writers.
+- **What each column is.** Fetch, flag stall and the cached-fetch clk are the emulator's (recorded). The load-address wait
+  (`ld-addr`) is recomputed from the base register and the writer timeline. The KING-bus waits are recomputed. A load's DRAM
+  page change is the emulator's; the replay's own open-page model (`--pages`) is diagnostic and can disagree around display
+  bus holds.
+- **Load-address waits** (`ld-addr`, roam fields 3000..3007): 39,128 clk, 1.37% of the window. Per function: `_pfxr_cull_sort`
+  12% of its own cycles, `_pfxr_draw_v810` 4.7%, `_pfxr_grad_tiny` 2.2%, `_pfx3_verts_v810` 1.3%. `--no-agen all` is the upper
+  bound for moving the base-register writer earlier, and it matches the column's sum exactly.
 - **KING writes:** per write instruction, the CPU's stall at it (the two-deep I/O write queue full behind the KRAM latch),
   the cycles since the previous KRAM write, the latch's hold and its idle time. The stall is the free time: independent
   work up to that many cycles placed before the write costs nothing. Example (pcfx_xeno roam, 2026-12-11): the picture
   upload, libgamefx's `king_kram_write_n` (4 loads, 4 back-to-back `out.h`), runs at 12.5 clk a word with ~6.9 stalled:
-  32% of a 4-field window that catches it, 2.1% over a whole picture (60 fields), where DRAM page changes are 11%.
+  32% of a 4-field window that catches it, 2.1% over a whole picture (60 fields), where DRAM page changes are 11%. The
+  2026-12-13 window above has sparse KRAM writes (446, 1,330 clk stalled) and does not catch the upload.
 - **What-ifs** (everything else as recorded): `--latch N` (the KRAM latch: 12 clk idle in pcfxemu, 11.4 measured on a
-  console), `--uncached LO-HI` (code fetched cache-off), `--no-flag LO-HI|all`, `--no-kwait`. Cache-off does not pay for a
-  KING-write loop: pcfxemu's console fit charges 6 clk for a code word fetched right after an I/O access.
-- `--pages N`: the DRAM page conflicts, as the instruction that changed the page against the one that had opened it,
-  with the data symbols of both pages. `ld-solo`: loads that miss load pairing (1 clk each that clustering would save).
-- Emulator model only: a replay of pcfxemu, not retail timing; the latch's hold depends on the raster position, so
-  what-ifs that move writes far are approximate.
+  console; a sparse window moves only above ~30 clk), `--no-agen LO-HI|all` (no load-address waits), `--no-flag LO-HI|all`,
+  `--no-kwait`. `--uncached LO-HI` and `--try-uncached` are **rough**: their cache-off rule is the replay's older model, not
+  pcfxemu's 4-word cache-off prefetch queue. For a cache-off question, measure it in the emulator.
+- `--pages N`: the DRAM page conflicts, as the instruction that changed the page against the one that had opened it, with the
+  data symbols of both pages. `ld-solo`: loads that miss load pairing (1 clk each that clustering would save).
+- Emulator model only: a replay of pcfxemu, not retail timing; the latch's hold depends on the raster position, so what-ifs
+  that move writes far are approximate.
 
 ## Related
 

@@ -13,7 +13,7 @@ Pick the first hit, change it, measure, keep or revert. Then the next.
 
 ```sh
 fx.py prof SCENE 25                                   # or your profiler: top functions by cycles
-objdump -d prog.elf --disassemble=FUNC | grep -c 'div'   # divides in a hot function (each ~38 clk)
+objdump -d prog.elf --disassemble=FUNC | grep -c 'div'   # divides in a hot function (each 37–39 clk)
 objdump -d prog.elf | grep -n 'jal.*memset\|jal.*memcpy\|jal.*__muldi3\|jal.*__divsi3\|jal.*__udivsi3'
 grep -n ' / \| % ' src/HOTFILE.c                      # divisions in C
 grep -n 'int64_t' src/HOTFILE.c                        # 64-bit products
@@ -94,7 +94,7 @@ Use one source for both depths: FE_game builds `maprend.c` twice (`maprend8.c` i
 3. **Power-of-two textures**, address = `((v >> vsh) & vmask) | ((u >> 15) & umask)` with
    the shift/masks precomputed per triangle so the result is already a byte offset.
 4. **Unroll to 4, not 8**: an 8-pixel body was slower (icache, 1 KB).
-5. **No flag stalls**: a `Bcc`/`SETF` right behind a flag-setting instruction waits 2 clk.
+5. **No flag waits**: a `Bcc` waits until 2 clk after a flag-setting ALU op ends (3 after a shift); fill that gap with useful work. `SETF` does not wait.
    Put a flag-neutral instruction (`movea`, `mov`, load) between `cmp` and branch.
    FE_game setup/vertex passes: 6121 → ~1000 stalls a field, 595 → 580 fields.
 6. **Leaf asm uses only caller-saved scratch registers** (FE_game: r6–r19; never assume

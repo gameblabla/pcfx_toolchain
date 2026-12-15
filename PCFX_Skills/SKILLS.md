@@ -42,6 +42,8 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | Code uses `eris_*` / `<eris/...>` / `-leris`, or was just moved to libpcfx | **pcfx-liberis-port** |
 | Link errors, bad CD image | **pcfx-bringup** |
 | Adding assets, loading at runtime, out of RAM | **pcfx-cd-assets** |
+| **Put a video (mp4/mkv) on a disc**, FMV intro/cutscene with sound, `Play_Video` | **pcfx-rainbow §8** (`examples/rainbow-movie`: drop it in `input/`, `make`), then pcfx-audio §1b |
+| Disc going to a **pressing plant**, DDP, audio track 1, gaps; data found on a CD-R but not on a pressed disc | **pcfx-cd-assets §7–§8** (TOC-first lookup; `make master` / `make ddp`; `tools/disc/README.md`) |
 | Strict renderer: no newlib/libc, float, int64, software helpers, timer or IRQ handler | **pcfx-freestanding-runtime** |
 
 ### It draws the wrong thing
@@ -56,7 +58,7 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | Thin lines or a black top row on 3D pictures on a console only, clean in the emulator | **pcfx-3d-rasterizer §8.6** (KRAM address set while the beam reads the bank; writes on lines 20–21) |
 | Horizontal pixel pairs swapped or single-pixel span edges wrong | **pcfx-king-framebuffer §2** for the byte-lane contract, then **pcfx-3d-rasterizer §1** for the span writer |
 | Tiles, sprites, scrolling, sprite order | **pcfx-vdc-tiles-sprites** |
-| RAINBOW background/sky/FMV, scrolling RAINBOW layer, RAINBOW stream looks wrong (right-side glitch, washed out, too large), black RAINBOW player | **pcfx-rainbow** (start from its §0 templates) |
+| RAINBOW background/sky/FMV, scrolling RAINBOW layer, RAINBOW stream looks wrong (right-side glitch, washed out, too large), black RAINBOW player, a movie that holds pictures or stutters | **pcfx-rainbow** (start from its §0 templates; movies §8) |
 | Colours wrong, muddy, grey; matching a PC version's palette or baking art | **pcfx-yuv-palette** plus **pcfx-2d-picture** for indexed-image mapping; use **pcfx-color-verification** to check the output numerically. |
 | Full-screen fade or title transition is slow, or startup shows garbage | **pcfx-palette-transitions** plus **pcfx-frame-timing** and **pcfx-king-framebuffer**; check display initialization and KRAM address units. |
 | Need to *prove* a colour is right, not just eyeball it; suspect a wrong colour-format assumption (RGB332/RGB555 instead of YUV) | **pcfx-color-verification** |
@@ -95,7 +97,7 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | Situation | Read |
 |---|---|
 | Buttons, pad, mouse, scripted input | **pcfx-input** |
-| Sound effects, music, wrong pitch, garbage audio | **pcfx-audio** |
+| Sound effects, music, wrong pitch, garbage audio, streaming stereo ADPCM | **pcfx-audio** (§1b for rings/streams) |
 | Need real working CD-DA/ADPCM/VDC/KING/microcode code, not only concepts | **pcfx-2d-code-examples** |
 | Running/screenshotting/measuring the program | **pcfx-emulator-testing** |
 | Need to see a screenshot, or need art from the user | **pcfx-vision-assets** |
@@ -136,7 +138,7 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | `pcfx-3d-rasterizer` | where pixels go (RAM frame vs straight into KRAM), FE_game's field-aware 16bpp renderer (near-to-far mask, 480-row pair raster, setup passes, uploads, measured history), span kernels in C and V810 asm, DRAM-page clustering, clipping | |
 | `pcfx-3d-from-scratch` | output contract, renderer class, asset pipeline, frame chain, bring-up gates | |
 | `pcfx-self-improve` | the agent loop: ground truth, profile routing, brute force, vision checks, honest reporting | |
-| `pcfx-cd-assets` | LBA mechanism, CD→RAM/KRAM, DMA vs PIO, RAM budget | |
+| `pcfx-cd-assets` | LBA mechanism, CD→RAM/KRAM, DMA vs PIO, RAM budget, TOC-first data lookup, pressing layout and DDP (`make master` / `make ddp`) | |
 | `pcfx-kram-layout` | KRAM pages, per-engine routing, coexistence, corruption | |
 | `pcfx-king-framebuffer` | BG0 256-colour bitmap, KRAM layout, double buffering | |
 | `pcfx-2d-picture` | Still-picture route selection, KING 2/4/8bpp and direct-YUV formats, 512-entry palette offsets, VDC 16-color groups | |
@@ -146,9 +148,9 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | `pcfx-color-verification` | numeric proof of on-screen colour vs. intended palette word; names wrong-colour-format bugs (RGB332/RGB555/RGB444 vs. real YUV) | `check_palette_reference.py` |
 | `pcfx-frame-timing` | raster double-read bug, vblank window, 60/N, timer IRQ | |
 | `pcfx-input` | FX-Pad and mouse, button masks, edge detection, scripting | |
-| `pcfx-audio` | KING ADPCM, PSG, CD-DA, KRAM contention | |
+| `pcfx-audio` | KING ADPCM, streaming stereo ADPCM rings, PSG, CD-DA, KRAM contention | `tools/rainbow/king_adpcm_enc.c` |
 | `pcfx-2d-code-examples` | Copy-pasteable CD-DA/ADPCM, VDC 16-colour and 256-colour dual-VDC, KING scrolling, and microcode examples from working projects | |
-| `pcfx-rainbow` | HuC6271 RAINBOW video: templates, stream format, still-image and PCFV authoring, per-field re-arm, scrolling, layer mix, emulator gates | `tools/rainbow/`, `examples/rainbow-still/` |
+| `pcfx-rainbow` | HuC6271 RAINBOW video: templates, stream format, still-image, PCFV and RMV1 movie authoring, the 256×480i movie player (`Play_Video`), per-field re-arm, scrolling, layer mix, emulator gates | `tools/rainbow/`, `examples/rainbow-still/`, `examples/rainbow-movie/` |
 | `pcfx-liberis-port` | liberis → libpcfx mapping, non-equivalent calls (VDC CR, KRAM pages, SCSI teardown), header collisions, baseline-first porting | |
 | `pcfx-regression-triage` | worked-before/broken-now procedure: baseline, fresh emulator, hot-PC spin finding, map-based state, gated fix | |
 | `pcfx-emulator-testing` | pcfx-headless, boot delay, input files, what it can't prove | |

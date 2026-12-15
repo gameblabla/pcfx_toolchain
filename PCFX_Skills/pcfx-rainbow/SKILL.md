@@ -1,6 +1,6 @@
 ---
 name: pcfx-rainbow
-description: PC-FX RAINBOW (HuC6271) video - start-from templates for stills and FMV, YUV/DCT stream format, authoring with tools/rainbow, KING transfer setup and per-field re-arm, horizontal/vertical scrolling, layer mixing, and the emulator gates that prove a RAINBOW build works. Use for any RAINBOW background, sky, FMV, scrolling RAINBOW layer, RAINBOW encoder/decoder bug, right-edge glitch, or black screen in a RAINBOW player.
+description: PC-FX RAINBOW (HuC6271) video - start-from templates for stills and FMV, putting an mp4/mkv on a disc as 256x480i RAINBOW video with KING ADPCM stereo (examples/rainbow-movie, Play_Video), YUV/DCT stream format, authoring with tools/rainbow, KING transfer setup and per-field re-arm, horizontal/vertical scrolling, layer mixing, and the emulator gates that prove a RAINBOW build works. Use for any RAINBOW background, sky, FMV, movie or cutscene player, scrolling RAINBOW layer, RAINBOW encoder/decoder bug, right-edge glitch, held/stuttering movie pictures, or black screen in a RAINBOW player.
 ---
 
 # RAINBOW (HuC6271)
@@ -18,12 +18,14 @@ WRI wins on conflicts.
 | You want | Start from | Gate that proves it works |
 |---|---|---|
 | A still image or a panning background | `examples/rainbow-still/` | `PCFX_BIOS_DIR=… make validate` |
-| FMV with sound (PCFV + MP2) | `pcfx_rainbow_mp2_startup_sync_package/` | `PCFX_BIOS_DIR=… make validate VIDEO_IN=movie.mkv` |
+| **FMV / cutscene from an mp4/mkv**: 256×480i, 8 sectors a picture, KING ADPCM stereo, `Play_Video(lba)` | `examples/rainbow-movie/` (drop the video into `input/`; §8) | `make validate` |
+| FMV with sound (PCFV + MP2, 256×240, 4 sectors a frame, PSG output) | `vendor/pcfx_rainbow_mp2_adpcm/` (`pcfx_rainbow_mp2_startup_sync_package/` locally) | `PCFX_BIOS_DIR=… make validate VIDEO_IN=movie.mkv` |
 | A sky behind a KING framebuffer | `vendor/doompcfx/platform/i_system_pcfx.c` | Doom's own captures + hardware |
 | Only the asset | `tools/rainbow/rainbow.py image|video` | `rainbow.py inspect`, `test_rainbow.py` |
 
-Both templates build with `libpcfx` from the toolkit and were validated on
-2026-09-22 with a freshly rebuilt `pcfx-headless` (§6). Copy their runtime code
+The still and PCFV templates build with `libpcfx` from the toolkit and were validated on
+2026-09-22 with a freshly rebuilt `pcfx-headless` (§6); `rainbow-movie` builds with
+libgamefx and was validated on 2026-12-15 (§8). Copy their runtime code
 verbatim; every line of it exists because a simpler version failed.
 
 ## 1. Stream format (what the chip eats)
@@ -278,6 +280,104 @@ package gates were proven that way.
 If a new stream shows the right-side glitch, check in order: `rainbow.py
 inspect`, emulator freshness, KRAM page routing (the decoder reading another
 engine's page looks similar), then the per-strip deadline (§5).
+
+## 8. Movies: `examples/rainbow-movie` (mp4/mkv → disc, 256×480i, 8 sectors a picture)
+
+The XenoSaga PC-FX port's `movie` program (2026-12-10), rewritten as a readable library.
+**Start here for any FMV, intro or cutscene**; do not write a player from scratch.
+
+### 8.1 How to put a video on a disc
+
+```sh
+cp intro.mkv examples/rainbow-movie/input/       # mp4/mkv/mov/webm; no spaces in the name (Make)
+make -C examples/rainbow-movie                   # encode + build + link: build/rainbow_movie.cue
+make -C examples/rainbow-movie validate          # the gate (8.5); then `make ddp` for pressing
+```
+
+Knobs: `SECTORS=8` (video sectors a picture; **7 is the fallback** if a console holds
+pictures at 8), `FIT=contain|stretch|crop` (into the 4:3 frame; contain letterboxes 16:9),
+`RATE=0|1` (ADPCM rate code), `GAIN_DB=`, `AUDIO=0`, `MAX_SECONDS=` (quick tests),
+`TRACK1_WAV=` (retail-style audio track 1). The encoder alone:
+`python3 tools/rainbow/rainbow_movie.py IN OUT.rmv --sectors 8 --preview p.png --report r.json`.
+
+In your own program: copy `src/rainbow_player.[ch]` and `src/rainbow_disc.[ch]`, append the
+`.rmv` (`APPEND := build/movie.rmv`), then
+
+```c
+Rainbow_Init(BINARY_LBA_MYGAME_PROGRAM_BIN - 2u);   /* data track's first sector as linked */
+int r = Play_Video(BINARY_LBA_INTRO_RMV);           /* blocks; RUN skips */
+```
+
+or the low-level `Rainbow_Open` / `Rainbow_Start` / `while (Rainbow_Service())` /
+`Rainbow_Stop` for a program with its own loop. `Rainbow_Init` clears KRAM and turns the
+KING BGs off: set your display up again afterwards.
+
+### 8.2 Format and stream (`RMV1`, tools/rainbow/rainbow_movie.py)
+
+- ffmpeg resamples the source to **30000/2002 pictures/s** (14.985 = one picture every 4
+  fields, so the movie clock *is* the field clock), scales into the 4:3 frame as 256×480,
+  and splits each picture into even rows (even field) and odd rows (odd field): two complete
+  256×240 RAINBOW frames per picture.
+- Sound: KING ADPCM **rate code 0 = 31468.5 Hz = exactly 525 samples a field** (XenoSaga
+  mkmovie.py: master clock / 682.5; the same crystal as the field clock, so picture and sound
+  cannot drift). Voice 0 left, voice 1 right. `king_adpcm_enc.c` (byte-identical to FE_game's
+  encoder).
+- Chunks of ≤ 128 sectors, **one READ each**: 14 pictures at 8 sectors (20 at 5, 15 at 7).
+  One RAINBOW scale per chunk, the finest that fits the budget; a field illegal there or with
+  a strip > 2 KB takes a coarser one; a chunk that fits nowhere is blurred (0.7..4) — the
+  report counts those.
+- Header: `RMV1`, pictures, chunks, header sectors, rate (0xFFFF none), slot words, budget;
+  16-byte chunk rows (sector, sectors, pictures, first picture, sound words); 4 bytes a
+  picture (even/odd record offsets in 32-bit units). Full layout in the script's docstring.
+
+### 8.3 Player architecture (src/rainbow_player.c) — and why each piece is there
+
+| Piece | Rule | Why |
+|---|---|---|
+| 3 KRAM banks of 128K words (page 0 low, page 0 high, page 1 low), chunk c in bank c % 3 | read chunk n as soon as the display reaches chunk n − 2 | the drive runs two chunks ahead; the third bank absorbs a slow read. Two 120-sector halves capped XenoSaga at 5 sectors a picture |
+| KING raster interrupt at **line 2** (level 13, `irq_set_mask(0xFB)`), transfer start raster 6, 15 blocks | re-arm every field with the due picture's record for **that field's parity** (`tetsu_get_field()`) | line 2 is in the blanking and before the transfer; one arm decodes one field |
+| RAINBOW page = **KING reg 0x0F D12**, set per field to the record's bank page | read-modify-write; the disc layer touches only the SCSI nibble (D0) | banks span both pages |
+| A picture whose chunk is not in | keep the last record, count a **held field**, catch up | the sound sets the pace; holds are the stutter metric |
+| ADPCM rings: 32K words per voice in page 1 (0x20000 / 0x28000), ring mode (`0x51/0x52 = 1`), both voices enabled in the field interrupt of picture 0 | the CPU copies a chunk's sound into the rings after its read; ≤ 3 chunks ahead | a decoder reset is sampled at −HSYNC: wait two raster steps between reset and release |
+| Disc reads: SCSI bytes one at a time (`drive_command` / `drive_byte_in`), only each byte's KING pair with interrupts off; one count-0 DMA per READ(10) with a sentinel in every sector | **never call libgamefx `eris_scsi_*` / `eris_cd_read*` while a movie plays** | they run whole commands with interrupts off; on a console that delayed a line interrupt visibly (FE_game, 2026-12-07); a late field interrupt misses raster 6 |
+| The field interrupt restores the KING select (`in.h 0x600` on entry, `out.h` on exit) | every main-loop KING pair still runs with interrupts off | an interrupt inside a select/data pair corrupts the access on silicon (§3) |
+| 1-sector keep-alive read after 60 idle fields | — | pcfxemu's drive stops its motor after 1.5 s idle and reads 7× slower for ~6 s |
+
+### 8.4 Finding the movie: the drive's TOC first
+
+`Disc_Locate` reads the TOC (READ TOC, MSF, one reply with every track, the whole list
+validated) and tries *first data track + (linked LBA − linked data track)*; then the linked
+LBA; then ± 150 / ± 300 sectors. A candidate must start with `RMV1`.
+`g_rainbow_stats.found_by`: 1 TOC, 2 linked, 3 searched. Reason and the pressing side:
+[pcfx-cd-assets] §7–§8.
+
+### 8.5 Gate and measurements
+
+`make validate` (`tools/rainbow/validate_movie.py`) runs the whole movie, reads
+`g_rainbow_stats` through the linker map once a field, and checks: found (by the TOC), every
+picture shown, held fields 0, late sound chunks 0, failed reads 0, both voices carry sound,
+and a mid-movie screenshot against the host decode. **Proven to fail**: at `SECTORS=12`
+(181 sectors/s, beyond the drive) it reports 420 held fields and 13 late sound chunks.
+
+Measured 2026-12-15 (pcfx-headless): test clip at 8 sectors, 125.7 sectors/s, longest chunk
+read 48 fields, least lead 66 fields, 0 held; the same disc with the data track moved 450
+sectors after linking (`pcfx_master.py --relocate-test`) is found through the TOC and plays
+identically; a real 16:9 recording (65 pictures) 0 held, MAE 2.7 against the host decode.
+XenoSaga measured its 748-picture opening at 8 sectors with 0 held / 0 late / 0 failed and
+a least lead of 55 fields against 56 of playout — **one chunk of margin**.
+
+**Not verified on a console.** The ~138 sectors/s drive figure and the motor-stop model are
+pcfxemu's; R1 (stutter on hardware) is open in XenoSaga.
+
+### 8.6 Anti-patterns for movies (XenoSaga, FE_game, and this port's gate)
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Pictures hold / stutter, sound fine | stream over the drive's rate (`sectors_per_second` in the report > ~130) or reads split by the player | lower `SECTORS`; one READ per chunk, chunks ≤ one bank |
+| A black band or a dropped field during reads | a long interrupts-off stretch (library SCSI calls) delays the field interrupt past raster 6 | the byte-at-a-time drive routines (8.3) |
+| Sound and picture drift apart over minutes (design rule, not a shipped bug) | sound at a nominal 32000 Hz or a 15.000 fps picture clock | 31468.5 Hz (525/field) and 30000/2002 pictures/s |
+| Movie plays from a burned .cue but not from a pressed disc | absolute LBAs only | TOC-first lookup (8.4) |
+| Every other line pair looks swapped | even/odd records swapped against `tetsu_get_field()`, or a pcfxemu older than 9802a2d (odd field on top) | the encoder's rows `r::2` (r = 0 even) match parity 0/1; rebuild pcfx-headless (§6 rung 3) |
 
 ## Related
 

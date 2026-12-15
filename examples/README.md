@@ -22,14 +22,19 @@
   linked with the streamed large-game `pcfx-cdlink` path.
 - `rainbow-still/` — a RAINBOW (HuC6271) still image from any 256x240 PNG, DMA'd
   from CD into KRAM, re-armed per field, with endless horizontal pan; `make validate`
-  gates it in the emulator. For RAINBOW video see `../vendor/pcfx_rainbow_mp2_adpcm/`.
+  gates it in the emulator. For RAINBOW video see `rainbow-movie/` (or the older PCFV + MP2
+  player in `../vendor/pcfx_rainbow_mp2_adpcm/`).
+- `rainbow-movie/` — any mp4/mkv dropped into `input/` played as 256×480i RAINBOW video at
+  8 sectors a picture with KING ADPCM stereo sound; `Play_Video(lba)` with a TOC-first disc
+  lookup; `make validate` gates it in the emulator, `make ddp` makes a pressing fileset.
 - `../vendor/libpcfx/examples/` — the SDK's controller, VDC, sound, SCSI, KING,
   backup-memory, and interrupt examples. They are the hardware API ground truth.
 - `../PCFX_Skills/pcfx-3d-pipeline/template/` — a verified software-3D cube template
   and host-side test harness.
 
 Every example Makefile sets a few variables and includes `scripts/pcfx-rules.mk`, the
-common build rules (compile, link, disc with LBA relinking, HuEXE, `run`, `clean`); the
+common build rules (compile, link, disc with LBA relinking, HuEXE, `run`, `clean`, and
+`master` / `ddp` / `disc-check` for pressing: `../tools/disc/README.md`); the
 rules include `scripts/pcfx-toolchain.mk` (V810 LLVM clang + ld.lld). They link with
 the instruction-cache layout in `icache.ld` when a project has one, and `make icache`
 trains it from emulator traces (`../tools/icache/README.md`). The toolchain files

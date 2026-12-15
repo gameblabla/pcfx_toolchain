@@ -1,0 +1,4 @@
+# Your movies stay local: nothing in this folder but this file and README.md is committed.
+*
+!.gitignore
+!README.md

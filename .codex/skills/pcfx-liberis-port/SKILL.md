@@ -101,6 +101,40 @@ commands. Hand-written DMA code should do the same:
 - Any loop/replay mode run **past** its first wrap — per-run state that the old code
   never reset shows up only there.
 
+## 5. Migrating from `libpcfx` to `libgamefx`
+
+`vendor/libgamefx` is an API-compatible drop-in fork of `libpcfx` (same `<pcfx/*.h>` and
+`<eris/*.h>` headers) that fixes real hardware bugs (`tetsu_set_vdc_palette` halfword
+write, `king_set_bat_cg_addr` BG2/BG3 registers, `timer_stop`, `irq_get_level`, `crt0`
+cache clear and BIOS RAINBOW shutdown) and adds faster inline/bulk paths
+(`tetsu_set_palette_n` 4.4×, `vdc_vram_write_n` 3.3×, `king_kram_write_n` 1.7×,
+`eris_scsi_data_in` 1.5×).
+
+**Toolchain matching rule:** if `vendor/libgamefx/build/libgamefx.a` was built with a
+different assembler/compiler (e.g. LLVM vs GNU `v810-gcc`), GNU `v810-ld` will fail with
+`FAILED to find previous HI16 reloc` on `crt0.o`/`scsi.o`. Build `libgamefx.a` into a
+project-local build directory with the exact same `V810_GCC` toolchain used to link the
+game (`make -f .../libgamefx/Makefile BUILD=... V810_GCC=/opt/v810-gcc`).
+
+### Migrating from `v810-gcc` to `v810-llvm` (`pcfx-rules.mk`)
+
+When switching an existing `v810-gcc` project to `clang --target=v810-unknown-pcfx` +
+`ld.lld` via `scripts/pcfx-rules.mk`:
+
+1. **Interrupt handlers:** `v810-llvm` silently ignores `__attribute__((interrupt_handler))`
+   (emitting only `-Wunknown-attributes` and a plain `jmp [lp]` return). Any handler
+   registered with `irq_set_raw_handler()` will crash on the first IRQ. Switch to
+   `irq_set_handler()` (which wraps a normal C function with `libgamefx`'s `_irq_shim`
+   register-save + `reti` prologue/epilogue) and remove `__attribute__((interrupt_handler))`.
+2. **`ld.lld --wrap`:** `ld.lld --wrap=_sym` expects `__wrap__sym` and exposes
+   `__real__sym` (no extra leading `_`), whereas a C function `void __wrap_sym()` mangles
+   to `___wrap_sym`. Furthermore, `v810-unknown-pcfx` clang hits a `MangleContext`
+   assertion on C `__asm__("...")` symbol labels; emit tiny `--wrap` trampolines in
+   top-level `__asm__` instead.
+3. **2 MiB RAM budget & icache:** `-Oz` with `PCFX_SDA=256` (`-mllvm -v810-sda-threshold=256`)
+   typically saves ~15–20 KiB over `v810-gcc -Os -msda=0`, and `make icache` (via
+   `pcfx-rules.mk`) cuts simulated instruction-cache misses by 90%+ on hot streaming loops.
+
 ## Related
 
 [pcfx-regression-triage] (worked before, broken now) · [pcfx-frame-timing] ·

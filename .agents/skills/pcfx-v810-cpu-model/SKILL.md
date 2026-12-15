@@ -1,6 +1,6 @@
 ---
 name: pcfx-v810-cpu-model
-description: The exact V810 CPU model as pcfxemu implements it - instruction encoding, per-opcode costs, the 1 KB direct-mapped icache, 2 KiB DRAM page penalty, flag-use stalls, load/store/OUT pairing, KING KRAM write modeling, and the limits where retail measurements disagree. Use to explain profiler costs, compare code shapes, read disassembly, or investigate a hardware/profiler mismatch.
+description: The exact V810 CPU model as the hardware-fitted pcfxemu implements it - instruction encoding, per-opcode costs, the 1 KB direct-mapped icache and its 4-word miss burst, the 2 KiB DRAM page and posted stores, flag-ready and load-address waits, load/store/OUT pairing, KING KRAM write modeling, and the limits where retail measurements disagree. Use to explain profiler costs, compare code shapes, read disassembly, or investigate a hardware/profiler mismatch.
 ---
 
 # The V810 machine model (as pcfxemu implements it)
@@ -14,13 +14,19 @@ trusting memory or another model's guess.
 
 | # | Source | What it gives you | Path |
 |---|---|---|---|
-| 1 | **pcfxemu CPU core** | the exact cycle model the profiler measures | `vendor/pcfxemu/mednafen/hw_cpu/v810/v810_cpu.c`, `v810_oploop.inc`, `v810_opt.h`, `v810_cpu.h` |
-| 2 | **pcfxemu DRAM model** | the 2 KiB page penalty | `vendor/pcfxemu/shell/emu/core.c` (`RAMLPCHECK`, ~line 383) |
-| 3 | **V810 user manual** | encoding, instruction semantics, cache control | `docs/v810-cpu-doc.pdf` (instruction set = chapter 5) |
-| 4 | **the profiler itself** | what is actually happening in *your* program | [pcfx-v810-profiling] |
+| 1 | **pcfxemu CPU core** | the cycle model the profiler measures, fitted to console captures (FE_game hwtest3..6, DIAG12, hwtest page 11..13, 2026-11/12) | `vendor/pcfxemu/mednafen/hw_cpu/v810/v810_cpu.c` (timing comments ~line 286..600), `v810_oploop.inc`, `v810_opt.h` |
+| 2 | **pcfxemu bus/DRAM model** | 2 KiB page, posted stores, once-a-line bus hold, I/O write queue | `vendor/pcfxemu/shell/emu/core.c` (`RAMLPCHECK`, `RAM_Store`, `BusHold*`, ~line 125..560) |
+| 3 | **fit constants** | the fitted defaults, each overridable by `PCFXEMU_FIT_<NAME>` | `vendor/pcfxemu/mednafen/pcfx/pcfx_env.c` |
+| 4 | **V810 user manual** | encoding, instruction semantics, cache control | `docs/v810-cpu-doc.pdf` (instruction set = chapter 5) |
+| 5 | **the profiler itself** | what is actually happening in *your* program | [pcfx-v810-profiling] |
 
-When the manual and the emulator disagree about cycles, the emulator wins **for
-profiler purposes** — it is what the numbers measure. The manual wins for semantics.
+The reference emulator is the hardware-tested pcfxemu (`~/Documents/DEV/DoomPCFX/pcfxemu`,
+pinned here as `vendor/pcfxemu`; this text matches commit 287b8c1). Its timing comments
+cite the console capture each constant was fitted to. When the manual's Table 5-11 and
+the emulator disagree about cycles, the emulator wins **for profiler purposes**, and its
+fitted values are the best console evidence there is; the manual wins for semantics.
+Fitted is still not proven for every code shape: keep a console check for anything
+that depends on a single clock.
 
 ## 2. Instruction encoding — enough to read disassembly
 
@@ -47,128 +53,148 @@ the compiler generated something surprising.
 
 ## 3. The instruction fetch path and the 1 KB icache
 
-Program counter advances in halfwords; instruction fetches go through
-`V810_RDOP` → `V810_RDCACHE` (`v810_cpu.c:288`). The cache is **on by default in
-every homebrew** — `crt0.S` runs `ldsr 2,chcw` (`vendor/libpcfx/src/crt0.S:133-138`,
-disable-clear-enable). The model:
+Instruction fetches go through `V810_RDOP` → `V810_RDCACHE` (`v810_cpu.c`, ~line 440).
+The cache is **on in every homebrew** — `crt0.S` runs `ldsr 2,chcw`.
 
-- **128 lines × 8 bytes = 1 KB**, direct-mapped: `CI = (addr >> 3) & 0x7F`.
-- Each line holds **two 4-byte sub-blocks**: `SBI = (addr & 4) >> 2`.
-- Tag is `addr >> 10` — i.e. lines are mapped by **1 KB address chunks**. Two
-  functions whose addresses are congruent mod 1 KB map to the same line and evict
-  each other on every call. This is the whole icache conflict story.
-- **Hit**: 0 extra cycles.
-- **Sub-block miss** (right line, wrong half): +2 cycles, then a DRAM refill.
-- **Tag miss** (wrong line): +2 cycles, refill, and the other sub-block is
-  invalidated (`Cache[CI].data_valid[SBI ^ 1] = FALSE`).
-- The refill cost is whatever `MemRead*` charges — including a possible +3 DRAM
-  page change (see §4). That is why a miss "costs more than 2".
-- **Branch alignment**: with the cache on, branching to an **odd halfword**
-  address costs +1 (`BRANCH_ALIGN_CHECK`, `v810_cpu.c:383`). Keep branch targets
-  even-aligned.
+- **128 entries × 8 bytes = 1 KB**, direct-mapped: `CI = (addr >> 3) & 0x7F`, two
+  4-byte subblocks `SBI = (addr & 4) >> 2`, tag `addr >> 10`. Two hot functions whose
+  addresses are congruent mod 1 KB evict each other on every call, however much of the
+  cache is "free". The profiler's `miss(tag)` is this.
+- **A miss is a 4-word burst, not a line refill** (FE_game hwtest5 page 1, console
+  2026-12-12): it fetches the missed word **and the 3 words after it** (16 bytes from the
+  target, not line-aligned, across entries), each into its own subblock, whether they run
+  or not. The first word arrives `FILL_LAT` = **11 clk** after the request (+3 if the
+  DRAM page changes, §4), each later word **1 clk** after the one before, and the CPU runs
+  each word as it arrives. A hit on a word whose burst is still in flight waits for it.
+  A burst that lands in an entry with another tag invalidates that entry's other
+  subblock.
+- **A miss at a halfword-unaligned address** (`addr & 2`, i.e. a branch into the second
+  half of a word) fills **two** bursts, 8 words (hwtest6 page 5).
+- No fetch-ahead by default (`FILL_AHEAD 0`): straight-line code that runs off cached
+  lines pays a new burst every 4 words, ~10–11 clk per 4 words (hwtest5 (c): 10.3 clk per
+  4 words of nops). Cold sequential code costs about 2.6–2.8 clk per 32-bit word on top
+  of its instructions.
+- **Taken-branch target alignment**: with the cache on, a taken branch to a **4n+2**
+  address costs **+1 only if the instruction there is 32-bit** (formats IV–VII: `movea`,
+  `movhi`, `ld/st`, `jr/jal`, `addi`, `ori` …, opcode ≥ 0x28). A 16-bit instruction at
+  4n+2 costs nothing. (The old "odd-halfword target +1" rule is wrong: it overcharged
+  16-bit targets.) Put a 16-bit instruction first at a 4n+2 target, or align 32-bit
+  targets to 4.
+- **Cache off** (rare: BIOS, handlers that turn it off): a 4-word prefetch queue fed at
+  2 clk a word while the bus is free; a word fetched right after a RAM load/store or an
+  I/O access waits 1 clk more. Not a mode to run game code in.
+- `CacheClear` wraps past entry 127 to 0 (hwtest4 page 2); dump/restore take a fixed
+  1840 / 824 clk per LDSR whatever the memory does (hwtest page 12).
 
-Two hot functions 1 KB apart thrash **forever**, regardless of how much cache is
-"free". The profiler's `miss(tag)` count is exactly this (`V810_PROF_MISS_TAG`).
+## 4. Main RAM: one open 2 KiB page, posted stores, a once-a-line hold
 
-## 4. Main RAM is paged in 2 KiB units
+`shell/emu/core.c` (`RAMLPCHECK`, `RAM_Store`), fitted to DIAG12 K16/K17 and hwtest page 11:
 
-`core.c:117-120, 383-393`:
-
-```c
-static uint32 RAM_LPA;                 /* last page access */
-static const int RAM_PageSize = 2048;
-#define RAMLPCHECK { \
-  if((A & RAM_PageNOTMask) != RAM_LPA) { \
-   (*timestamp) += 3;                  /* +3 cycles on page change */ \
-   RAM_LPA = A & RAM_PageNOTMask; } }
-```
-
-- **One globally open page**, 2 KiB. Every access to main RAM (address
-  `0x00000000..0x001FFFFF`) whose page differs from the last costs **+3 cycles**.
-- It applies to **data loads/stores AND instruction refills** (a refill is a
-  `MemRead*` and goes through the same check).
-- DRAM page state is **not reset** by other buses (KROM, BIOS, I/O): only main-RAM
-  accesses touch it.
+- **One globally open page, 2 KiB.** Any main-RAM access (`0x00000000..0x001FFFFF`)
+  outside it costs **+3 clk**. Instruction bursts, loads and stores all share it, so a
+  refill after a data access in another page pays it too.
+- **Stores are posted** into a **two-deep** queue: the CPU goes on while a write holds
+  the DRAM for 2 clk (+3 with a page change). A store waits only for the write *before
+  the last one*. A store also moves the open page.
+- **A load that finds a write in flight waits for it, plus a 2-clk turnaround**
+  (K17: `st X; ld X` 8.0 clk vs `ld X; ld X` 5.0). Group stores and loads; a load right
+  behind a store is the expensive order.
+- **An I/O cycle** (KING/VDC/Tetsu ports, the timer) waits until the posted RAM writes
+  have drained. A KING-bus read right after a RAM or system-board access costs 3 more
+  (`PCFX_KSWITCH_R`); a timer read is 4 clk; an I/O read waits for queued I/O writes.
+- **Once-a-line bus hold** (`docs/BUS_HOLD_MODEL.md`): ~22 clk at KING line position
+  ~1115 of 1365, every line, display or vblank (read as DRAM refresh — an inference from
+  timing, not a documented fact). It holds DRAM-side stores, cache refills / cache-off
+  fetches, timer reads and KING-bus read returns (mask 0x14C), and **a hold closes the
+  open DRAM page**: the next RAM access after it pays +3. A loop that touches the bus
+  every pass phase-locks to it.
 - Consequences, all measured in this workspace:
-  - `colormap[tex[t]]` with flat and colormap in different 2 KiB pages flips the
-    page **twice per pixel** (+6/pixel).
+  - `colormap[tex[t]]` with tex and colormap in different 2 KiB pages flips the page
+    twice per pixel (+6/pixel).
   - Walking two arrays >2 KiB apart in one loop ping-pongs every iteration.
-  - A hot function straddling a 2 KiB boundary refills across pages on every
-    miss — that is the profiler's `code-refill ... after-CODE (align-addressable)`.
-  - The `after-DATA ... (ping-pong, unfixable)` line means code fetch after a data
-    access: no code alignment can fix a data access pattern that leaves the page
-    open at the wrong address.
+  - A hot function straddling a 2 KiB boundary refills across pages on every miss —
+    the profiler's `code-refill ... after-CODE (align-addressable)`.
+  - `after-DATA ... (ping-pong, unfixable)`: code fetch after a data access; no code
+    alignment fixes a data pattern that leaves the page open elsewhere.
 
-## 5. Per-opcode cycle costs — the complete table
+## 5. Per-opcode cycle costs
 
-From `v810_oploop.inc`. The `ADDCLOCK(n)` at each op is the **base**; the
-pairing/penalty rules in §6 add to it.
+From `v810_oploop.inc`. `ADDCLOCK(n)` at each op is the **base**; the waits in §6/§7
+add to it.
 
-| Instruction | Base cycles | Notes |
+| Instruction | Base clk | Notes (console source in the code comment) |
 |---|---|---|
-| MOV, ADD, SUB, CMP, OR, AND, XOR, NOT, shifts, MOV_I/ADD_I/CMP_I/SHL_I/SHR_I/SAR_I | **1** | |
-| SETF, LDSR, STSR | **1** | +2 flag stall if STSR reads PSW (reads flags) |
+| MOV, ADD, SUB, CMP, OR, AND, XOR, NOT, shifts, all reg/imm5 forms | **1** | |
 | MOVEA, ADDI, ORI, ANDI, XORI, MOVHI | **1** | |
-| NOP, HALT | **1** | |
-| LD_B, LD_H | **1** | +1 if previous op was a load, +2 otherwise (§6) |
-| LD_W | **1** | +3 after a load, +4 otherwise (on the PC-FX's non-32-bit bus path) |
-| ST_B, ST_H | **1** | +1 if previous op was a store |
-| ST_W | **1** | +1 (32-bit bus) or +3 (16-bit path) after a store |
-| IN_B, IN_H, IN_W | **3** | I/O reads; IN_W 5 if no 32-bit I/O handler |
-| OUT_B, OUT_H | **1** | +1 if previous op was an OUT |
-| OUT_W | **1** | +1/+3 after an OUT |
-| Bcc (conditional) | **taken 3, not-taken 1** | +2 flag stall if it reads flags just after a flag-writer (§7) |
-| BR (unconditional) | **3** | does **not** read flags → no flag stall |
-| JR, JAL, JMP | **3** | JAL writes r31 = PC+4 |
-| RETI | **10** | cache on, an interrupt handler that loaded or stored main RAM pays ~36 clk more at RETI; an I/O-only handler does not (pcfxemu fa8a861, fitted to console hwtest6 p2, DIAG12 K19, KRAM lab P3) |
-| TRAP | **15** | |
-| CAXI | **26** | compare-and-swap; rare |
-| MUL, MULU | **13** | result: r30 = high word, reg = low word; resets the pairing chain |
-| DIVU | **36** | r30 = remainder |
-| DIV | **38** | r30 = remainder; ÷0 and MIN/-1 handled specially |
-| FPP (FPU ops) | **1** + subop (emulator) | console: `mulf.s` documented 8–30 clk by operand; keep out of hot code ([pcfx-fixed-point] §1) |
+| SETF | **1** | **no flag wait**; the first SETF after a taken branch +1 (hwtest6 p3) |
+| STSR | **1** | from PSW: waits for the flags, 1 clk less than a Bcond |
+| LDSR | **1** | PSW 11, CHCW 17, ADTRE 15, EIPSW 3 |
+| NOP, HALT, EI, DI | **1** | |
+| LD.B, LD.H, LD.W (main RAM, 32-bit bus) | **1** | +1 after a load, +2 otherwise, 0 right after MUL/DIV/FPP; plus the base-register wait (§7) |
+| LD.W on a 16-bit region | **1** | +3 after a load, +4 otherwise |
+| ST.B, ST.H, ST.W | **1** | +1 after **any** store, whatever its width (hwtest4 p3); then the posted-write queue (§4) |
+| IN.B, IN.H, IN.W | **3** | + the I/O bus costs (§4, [pcfx-king-framebuffer]); IN.W 5 on a 16-bit port |
+| OUT.B, OUT.H | **1** | +1 after the same OUT; then the I/O write queue / KRAM latch |
+| OUT.W | **1** | +1 (32-bit) / +3 (16-bit port) after an OUT.W |
+| Bcond | **taken 3, not taken 1** | waits for the flags first (§7) |
+| BR, JR, JAL, JMP | **3** | **1** when it starts the very clock a DIV/DIVU ends (hwtest5 p1 b) |
+| RETI | **9** | +36 if cache on and the interrupt handler touched main RAM (`irq_post`); I/O-only handlers do not pay it |
+| TRAP | **15** | a reserved-operand/overflow trap +26 |
+| CAXI | **20** | hwtest4 p3 |
+| MUL, MULU | **13** | r30 = high word; breaks the load chain |
+| DIVU | **37** | every non-zero operand pair, no early-out (hwtest6 p10) |
+| DIV | **39** | **12** when the divisor is +1 or −1 (hwtest6 p10) |
+| FPP | 1 + sub-op | ADDF.S 21, MULF.S 25 (9 with a zero operand); keep out of hot code ([pcfx-fixed-point]) |
 
-The conditional-branch `COND_BRANCH` macro (`v810_oploop.inc:442`) is the exact
-shape: `V810_FLAG_STALL()` is called **before** the taken/not-taken clock add.
+## 6. The load/store/OUT pairing chain
 
-## 6. The pairing model — one shared `lastop` chain
+One global `lastop` records the kind of the previous memory-ish instruction:
 
-A single global `lastop` (`v810_cpu.c:73`) tracks the *kind* of the previous
-memory-ish instruction. The rules, exactly as coded:
+- **Load after load +1, load after anything else +2.** Four loads back to back pay
+  +2, +1, +1, +1.
+- **Store after any store +1**, otherwise +0 (the manual's "same instruction" note is
+  wrong on the console: `st.b; st.h` pairs like `st.w; st.w`).
+- **OUT after the same OUT width +1**, otherwise +0.
+- **MUL/DIV/FPP set `lastop = -1`**: a load right after them pays no issue penalty.
 
-- **Load after load: +1. Load after anything else: +2.** This is why clustering
-  loads in groups of four (four `ld.b` back to back) is cheaper *per load* — the
-  second through fourth loads pay +1 instead of +2. (Ends at `lastop = LASTOP_LD`.)
-- **Store after store: +1. Store after anything else: +0.**
-- **OUT after OUT: +1. OUT after anything else: +0.** So consecutive `out.h` to
-  KING's KRAM data port pair-penalize each other; interleaving a single ALU op
-  (e.g. the loop counter `add`) between them makes the next OUT cost 1 not 2.
-- **MUL/DIV/FPP set `lastop = -1`**, breaking the chain: a load right after a
-  multiply pays no load-issue penalty (base 1 only).
-- LD/ST/IN/OUT use `END_OP_SKIPLO` so the generic `lastop = opcode` fallback does
-  not overwrite their marker.
+## 7. Waits for flags and for a load's base register
 
-Note what this model does **not** include: there is **no register-to-register
-data dependency stall**. `mov r3,r2` after `ld.w 0[r4],r3` costs exactly the
-`ld.w` + `mov` costs; the V810 (per this model) only stalls on flag use and on
-the address-generation/issue pairing above. Do not invent load-use stalls the
-profiler does not show — check the numbers first.
+`v810_cpu.c` ~line 293 (fitted to FE_game hwtest4 page 3, console 2026-12-12) and the
+`V810_FLAG_WAIT` / `V810_AGEN_WAIT` macros in `v810_oploop.inc`. This replaced the old
+"+2 when a flag reader *immediately* follows a flag writer" rule.
 
-## 7. The flag-use stall — +2 cycles, and the table that decides it
+The replay (`tools/v810sim`) recomputes the load-address wait from the register writers in the trace and agrees with
+the emulator on every load and store of a roam window (328,034 of them, 2026-12-13): the rule below is the one it uses.
 
-`v810_cpu.c:260-286` + `v810_oploop.inc:49-55`:
+**Flags are ready a fixed time after the writer ends**, not one instruction later:
 
-- A flag-**reading** instruction is: any conditional branch, `SETF`, and
-  `STSR` from PSW. `BR` is unconditional and does **not** read flags.
-- A flag-**writing** instruction is any op whose bit in the hard-coded
-  `op_writes_flags[256]` table is set. The table in `v810_cpu.c:268` is the
-  authority: e.g. ADD/SUB/CMP/shifts/MUL/DIV/OR/AND/XOR write flags; MOV, MOVEA,
-  MOVHI, LD, ST, IN, OUT, JAL, JR, NOP do not.
-- If a flag-reader immediately follows a flag-writer: **+2 cycles**.
-- One flag-neutral instruction between them removes the stall — a `MOV`, a load
-  for the next iteration, an address computation, an `out.h` in a KING burst.
-- The compiler does **not** schedule for this. A real profile measured 99.6% of
-  branches stalling, costing 18.6% of a frame ([pcfx-v810-profiling] §5).
+| Flag writer | flags ready after it ends |
+|---|---|
+| ALU ops (ADD, SUB, CMP, AND, OR, XOR, NOT, ADD/CMP imm5, ADDI, ORI, ANDI, XORI) | **2 clk** |
+| shifts (SHL/SHR/SAR, reg and imm), MUL, MULU | **3 clk** |
+| CMPF.S | 7 clk |
+| CAXI, LDSR | 0 |
+| DIV, DIVU, other FPU ops | 2 (not measured) |
+
+A **Bcond waits** until then; **STSR PSW** waits 1 clk less; **SETF does not wait**.
+Which ops write flags is `op_writes_flags[]` (MOV, MOVEA, MOVHI, loads, stores, IN,
+OUT, JAL, JR, NOP do not).
+
+So `cmp; bne` costs 1 + **2** wait + branch, `cmp; nop; bne` costs 1 + 1 + **1** + branch
+(same total: console 3.9 clk both), `cmp; nop; nop; bne` no wait. **One flag-neutral
+instruction between compare and branch does not save a clock by itself — it is free
+work**: put up to 2 clk (3 after a shift) of *useful* flag-neutral work there (a load for
+the next iteration, an address, a store) and the branch's wait disappears.
+
+**A load's base register** (also its address register for `ld.*`) is ready **3 clk
+after the instruction that wrote it ends, 4 after a load wrote it**. The model tracks
+the last two registers written. Console (hwtest4 p3): `add 0,r22; ld.w 0[r22]` 7.1 clk,
+`ld.w 0[r20],r13; ld.w 0[r13]` 8.3 clk. Pointer chasing (`p = p->next; x = p->v`) pays
+3–4 clk per link; compute the next address early, or load independent data in between.
+Stores' and I/O instructions' base registers do not wait (as measured so far).
+
+**Register-to-register ALU dependencies do not stall** (`ld; add` using the loaded
+register 4.1 clk vs 3.9 — inside the noise). Only flags and load addresses wait.
 
 ## 8. Hand-computing a loop — worked example
 
@@ -190,20 +216,23 @@ misses, no flag stall yet):
         andi    0x07e0, r3, r3 ; 1
         srl     27, r2, r4     ; 1
         or      r3, r4, r4     ; 1
-        ld.b    0[r5], r4      ; 3   (after `or` = +2)   r5 = src
-        ld.h    0[r6], r4      ; 3   (after ld.b = +1, but r4 depends on it — no stall modeled)
+        ld.b    0[r5], r4      ; 3   (after `or` = +2; r5 = src, written long ago: no base wait)
+        ld.h    0[r4], r4      ; 2+4 (after ld.b = +1, and r4 is its base, written by a load: +4 base wait)
         ...
 ```
 
 Run the actual loop under `pcfx-headless-prof` and the per-opcode CPI column
-will show `LD_B`/`LD_H` around 3.0 and `OUT_H` around 2 when the compiler emits
-back-to-back OUTs — matching §5/§6, not matching the "load-use stall" folklore.
+will show `LD_B`/`LD_H` around 3.0 (more where the address comes from a register just
+written) and `OUT_H` around 2 when the compiler emits back-to-back OUTs — §5–§7. A
+loaded value used by the next ALU op costs nothing extra; a loaded value used as the
+*next load's address* waits.
 **The procedure to resolve any doubt:**
 
 1. Write the loop in C, build, disassemble with `v810-objdump -d game.elf`.
 2. Sum the base costs from §5 for each instruction.
 3. Add §6 pairings for every LD-after-X and OUT-after-OUT you see.
-4. Add §7 stalls where a Bcc/SETF follows a flag-writer.
+4. Add §7 waits: a Bcond/STSR PSW within 2 clk (3 after a shift) of a flag writer, and
+   a load whose base register was written within 3 clk (4 after a load).
 5. Compare with the profiler's per-opcode `%cyc` and the loop's CPI. If the
    profiler shows more, the difference is DRAM page changes (§4) and icache
    misses (§3) — the profile report tells you which.
@@ -218,8 +247,9 @@ measuring a hardware-bound renderer.
   releases the CPU until the halfword drains, plus an estimated display-microprogram
   contention cost. A separate 2026-10-14 retail-hardware probe measured cached dense
   writes at 530–533 ns/word, about 11.4 V810 clocks, with display work idle. The current
-  emulator holds the latch 12 clk on an idle bank (FE_game KRAM lab fit, 566 ns in the
-  vertical blank; builds before 2026-11 used ~16), more while the BGs fetch from that bank.
+  emulator holds the latch 12 clk on an idle bank (`KING_KRAM_LATCH_RECOVERY` 8 after the
+  4-clk grant dot, king.c; FE_game KRAM lab fit, 566 ns in the vertical blank; builds
+  before 2026-11 used ~16), more while the BGs fetch from that bank.
   The direct probe is better isolated for its tested workload, but does not settle
   display-contended writes, exact READY timing, or every loop shape. Keep both facts
   visible; do not silently pick the emulator value as hardware truth. Protocol and
@@ -233,9 +263,9 @@ measuring a hardware-bound renderer.
   model.
 - Anything about **hardware 3D** — there is none in a retail PC-FX.
 
-The CPU model does include the flag-use stall (+2, measured on dshadoff/FPGA 2025 — see
-`v810_cpu.c:260`), the DRAM 2 KiB page (+3), and instruction-level consecutive-OUT/load
-pairing. Use those rules to explain profiler output. Compare hardware timing separately;
+The CPU model does include the flag-ready and load-address waits (§7, console hwtest4
+p3), the 4-word icache burst (§3), the DRAM 2 KiB page (+3), posted stores and the
+once-a-line hold (§4), and the load/store/OUT pairing (§6). Use those rules to explain profiler output. Compare hardware timing separately;
 when the two disagree, report the tested setup and keep the discrepancy explicit.
 
 ## 10. Verifying a claim you are unsure about

@@ -277,8 +277,8 @@ output rather than extrapolating from assembly or host-CPU folklore.
 | **pcfx-vision-assets** | Looking at a screenshot; asking the user for source art. |
 | **pcfx-audio** | ADPCM sound effects and CD-DA music. |
 | **pcfx-2d-code-examples** | Real working CD-DA/ADPCM/VDC/KING/microcode code examples, including the two VDC colour-mode patterns. |
-| **pcfx-cd-assets** | Getting data off the disc at runtime; asset pipelines. |
-| **pcfx-rainbow** | RAINBOW (HuC6271) video: start from `examples/rainbow-still` or the PCFV+MP2 player, stream format, authoring, per-field re-arm, scrolling, emulator gates. |
+| **pcfx-cd-assets** | Getting data off the disc at runtime; asset pipelines; TOC-first lookup; discs for pressing (`make master` / `make ddp`). |
+| **pcfx-rainbow** | RAINBOW (HuC6271) video: start from `examples/rainbow-still`, `examples/rainbow-movie` (mp4/mkv → 256×480i + KING ADPCM stereo, `Play_Video`) or the PCFV+MP2 player; stream format, authoring, per-field re-arm, scrolling, emulator gates. |
 | **pcfx-liberis-port** | Moving code from liberis (`eris_*`) to libpcfx: mapping table and the calls that are not equivalent. |
 | **pcfx-regression-triage** | Worked before, broken now: baseline, fresh emulator, hot-PC spin finding, map-based state, gated fix. |
 

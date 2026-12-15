@@ -1,6 +1,6 @@
 ---
 name: pcfx-v810-performance
-description: Optimizing V810 code on PC-FX - instruction cycle costs, the 1 KB direct-mapped icache, the 2 KiB DRAM page penalty, real-hardware KING KRAM write backpressure, load-use and flag-use stalls, fixed-point math, and the catalogue of optimizations measured to work or fail in this workspace. Read this BEFORE any performance work, and when writing hot loops, hand assembly, or choosing types.
+description: Optimizing V810 code on PC-FX - instruction cycle costs, the 1 KB direct-mapped icache, the 2 KiB DRAM page penalty, real-hardware KING KRAM write backpressure, load issue, load-address and flag-ready waits, fixed-point math, and the catalogue of optimizations measured to work or fail in this workspace. Read this BEFORE any performance work, and when writing hot loops, hand assembly, or choosing types.
 ---
 
 # V810 performance
@@ -32,23 +32,35 @@ hardware.
 | Instruction | Cycles | Notes |
 |---|---|---|
 | ALU reg/imm5 | 1 | |
-| `ld.b/h/w` | 1 **+ penalty** | +2 after a non-load; +1 after another load; **+0 after mul/div** |
-| `st.h/st.w` | 1 | +1 if the previous op was also a store |
+| `ld.b/h/w` | 1 **+ penalty** | +2 after a non-load; +1 after another load; **+0 after mul/div**; + base-register wait (below) |
+| `st.b/h/w` | 1 | +1 after any store (any width); posted, two-deep queue |
 | `in.b/h/w` | 3 | **I/O bus only** — `in.*` from main RAM returns 0 |
 | `out.b/out.h` | 1 | +1 if previous op was an `out` |
 | `out.w` | 1 | **+3** if previous was an `out` — no 32-bit I/O write exists |
-| conditional branch | 3 taken / 1 not taken | **+2 flag-use stall** |
-| `jmp/jr/jal` | 3 | |
+| conditional branch | 3 taken / 1 not taken | **waits for flags**: up to 2 clk after an ALU op, 3 after a shift/mul |
+| `jmp/jr/jal/br` | 3 | 1 if it starts the clock a divide ends |
 | `mul/mulu` | 13 | 32×32→64, high half in **r30** |
-| `div` / `divu` | 38 / 36 | microcoded |
+| `div` / `divu` | 39 / 37 | no early-out; `div` by ±1 is 12 |
 
-**Flag-use stall (+2):** a conditional branch, `SETF`, or `STSR`-PSW immediately after a
-flag-*writing* op costs +2. The universal `cmp; bcc` pair pays it — so putting a
-flag-neutral instruction *between* the compare and the branch saves 2 cycles. Confirmed on
-real FPGA hardware. Register-register data dependencies do **not** stall; don't space those.
+Numbers are pcfxemu's console-fitted model (`vendor/pcfxemu`, = DoomPCFX/pcfxemu 287b8c1);
+[pcfx-v810-cpu-model] §5–§7 has the sources.
 
-**Load-use:** cluster loads back-to-back (2 cycles each instead of 3), and a load right
-after a `mul`/`div` is free of penalty.
+**Flag-ready wait:** a conditional branch (and `STSR` PSW, 1 clk less) waits until the
+flags are ready: **2 clk after an ALU flag writer ends, 3 after a shift or `mul`**. `SETF`
+does not wait. `cmp; bcc` pays 2; `cmp; nop; bcc` pays 1 — the same total, so a filler
+`nop` gains nothing. Fill those 2–3 clk with *useful* flag-neutral work (the next load, an
+address, a store) and the wait is free. Console-fitted (hwtest4 p3, 2026-12-12); this
+replaces the older "+2 only right after the writer" rule.
+
+**Load address wait:** a load whose **base register** was written by the last two
+instructions waits until 3 clk after an ALU write, 4 after a load (`ld.w 0[r20],r13;
+ld.w 0[r13]` 8.3 clk on the console). Pointer chains pay it per link: make the next
+address early. Register-register data dependencies (a loaded value used by the next ALU
+op) do **not** stall; don't space those.
+
+**Load clustering:** loads back-to-back pay +1 each instead of +2, and a load right after
+a `mul`/`div` pays no issue penalty. A load right behind a store waits for the posted
+write plus 2 clk: group stores, group loads.
 
 ### 2.1 Retail-hardware KING KRAM write backpressure
 
@@ -98,7 +110,8 @@ fetch on its bank (fitted to the FE_game KRAM lab, 566 ns dense in the vertical 
 said ~16), longer while the BGs fetch from that bank; the I/O write queue is two deep, so the CPU stalls at the write two
 behind. The idle-bank probe above measured 11.4 clk; the two agree within the probes' spread. "16 clk a write" is the old
 emulator value, not a measurement. `tools/v810sim` replays a trace with `--latch N` to show what a different latch would
-cost (pcfx_xeno roam, one picture: 16 clk +1.2%, 11 clk -0.3% against the recorded ~12). A note also reports `3dtankdemo` at 18–19 fps on
+cost (pcfx_xeno roam, one picture: 16 clk +1.2%, 11 clk -0.3% against the recorded ~12). For the base-register waits it
+reports `ld-addr` per function and `--no-agen` as the upper bound for scheduling them away (skill pcfx-v810-profiling §8). A note also reports `3dtankdemo` at 18–19 fps on
 hardware vs about 60 in Mednafen; its setup is not documented well enough to use as a general
 benchmark, and the notes do not isolate KRAM writes as the cause of that gap. It is a
 reason to measure KRAM-output-heavy renderers on hardware rather than trust emulator

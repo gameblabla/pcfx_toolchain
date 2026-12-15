@@ -23,6 +23,13 @@
 #   APPEND          files appended to the disc (paths as built)
 #   LBA_DEFINE      placeholder define for the first link before the LBAs are known
 #   DISC_TITLE, DISC_DATE   header fields of the generated cdlink.txt
+#   TRACK1_WAV      an audio track 1 in front of the data track, as on retail discs (the
+#                   spoken "this is a PC-FX disc" warning); the data track becomes track 2 with
+#                   its 2 s pre-gap, and lbas.h counts both (pcfx-cdlink `track1audio`)
+#   CDDA_DIR        CD-DA tracks after the data track, one per WAV (pcfx-cdlink `cddadir`)
+#   MASTER_DIR      `make master` output: the disc laid out for pressing   ($(OUT)/master)
+#   DDP_DIR         `make ddp` output: a DDP 2.00 fileset of it             ($(OUT)/ddp)
+#   OPENDDP         openddp executable for `make ddp` (PATH or ../DDP/openddp/openddp)
 #   CDLINK_TXT      the cdlink manifest; paths in it are relative to $(OUT) ($(OUT)/cdlink.txt)
 #   FRAMES          emulator fields for `make run` (1800)
 #   ICACHE          1 (default): link with $(ICACHE_LAYOUT) when it exists, build with
@@ -41,6 +48,8 @@
 #   FX_CATALOG      scene catalog for the check loop (fx.txt); FX_SEL scenes (all)
 #
 # Targets: all (default: cd, or the program with DISC=none), boot, cd, huexe, run,
+#   master (tools/disc/pcfx_master.py: Red/Yellow Book gaps, raw Mode 1, checked), ddp (+ DDP),
+#   disc-check (report what master would change),
 #   icache (trace the disc and write $(ICACHE_LAYOUT)), icache-eval,
 #   ktrace (cycle trace of the disc), kwait (replay it: KING write stalls, fetch, flag stalls, what-ifs), clean,
 #   fx-check / fx-bless / fx-list / fx-look SCENE=name / fx-anim SCENE=name: the headless
@@ -167,19 +176,27 @@ ifeq ($(DISC),cdlink)
 $(LBA_HEADER): | $(BUILD)
 	printf '#ifndef PCFX_LBAS_H\n#define PCFX_LBAS_H\n#define $(LBA_DEFINE) 0u\n#endif\n' > $@
 
-$(CDLINK_TXT): $(PROGRAM) $(APPEND) $(MAKEFILE_LIST) | $(OUT)
-	{ printf 'binary %s\nlbaheader %s\nname %s\nmaker homebrew\nmakerid HBR\ncountry 1\nversion 256\ndate %s\n' \
+# Remade every time, replaced only when its text changes (a TRACK1_WAV or CDDA_DIR given on the
+# command line must reach the disc).
+$(CDLINK_TXT): $(PROGRAM) $(APPEND) $(MAKEFILE_LIST) pcfx-force | $(OUT)
+	@{ printf 'binary %s\nlbaheader %s\nname %s\nmaker homebrew\nmakerid HBR\ncountry 1\nversion 256\ndate %s\n' \
 	    '$(call pcfx_from_out,$(PROGRAM))' '$(call pcfx_from_out,$(LBA_HEADER))' '$(DISC_TITLE)' '$(DISC_DATE)'; \
-	  for f in $(call pcfx_from_out,$(APPEND)); do printf 'append %s\n' "$$f"; done; } > $@
+	  for f in $(call pcfx_from_out,$(APPEND)); do printf 'append %s\n' "$$f"; done; \
+	  $(if $(TRACK1_WAV),printf 'track1audio %s\n' '$(abspath $(TRACK1_WAV))';) \
+	  $(if $(CDDA_DIR),printf 'cddadir %s\n' '$(abspath $(CDDA_DIR))';) } > $@.new
+	@cmp -s $@.new $@ || cp $@.new $@
+	@rm -f $@.new
 
 # The program embeds the appended files' LBAs and their LBAs depend on its size:
-# relink until the generated header stops changing.
+# relink until the generated header stops changing. An unchanged header keeps its old time
+# (pcfx-cdlink rewrites it every run), so a second `make` recompiles nothing.
 cd: $(CDLINK_TXT)
 	$(call pcfx_need_tool,$(CDLINK))
 	@for pass in 1 2 3 4; do \
-	  cp $(LBA_HEADER) $(LBA_HEADER).prev 2>/dev/null || true; \
+	  cp -p $(LBA_HEADER) $(LBA_HEADER).prev 2>/dev/null || true; \
 	  $(MAKE) --no-print-directory boot || exit 1; \
 	  (cd $(OUT) && $(CDLINK) $(abspath $(CDLINK_TXT)) $(NAME)) >/dev/null || exit 1; \
+	  if cmp -s $(LBA_HEADER) $(LBA_HEADER).prev; then touch -r $(LBA_HEADER).prev $(LBA_HEADER); fi; \
 	  if [ -z '$(APPEND)' ] || cmp -s $(LBA_HEADER) $(LBA_HEADER).prev; then \
 	    echo "disc: $(DISC_CUE) (pass $$pass)"; exit 0; fi; \
 	done; echo 'LBA header did not converge' >&2; exit 1
@@ -191,6 +208,22 @@ cd: $(PROGRAM)
 	$(call pcfx_need_tool,$(CDLINK))
 	cd $(OUT) && $(BINCAT) out.bin lbas.h $(notdir $(PROGRAM)) && $(CDLINK) $(abspath $(CDLINK_TXT)) $(NAME)
 endif
+
+# ------------------------------------------------------------------- pressing (tools/disc/README.md)
+# The disc laid out as a plant takes it: 2 s pre-gaps on mode changes, a 2 s post-gap of empty
+# sectors at the end of the data, 4 s minimum tracks, raw MODE1/2352 sectors; data LBAs unchanged.
+MASTER_DIR      ?= $(OUT)/master
+DDP_DIR         ?= $(OUT)/ddp
+.PHONY: master ddp disc-check
+disc-check: cd
+	$(PYTHON) $(PCFX_TOOLKIT_ROOT)/tools/disc/pcfx_master.py check $(DISC_CUE)
+
+master: cd
+	$(PYTHON) $(PCFX_TOOLKIT_ROOT)/tools/disc/pcfx_master.py master $(DISC_CUE) $(MASTER_DIR) --name $(NAME)
+
+ddp: cd
+	$(PYTHON) $(PCFX_TOOLKIT_ROOT)/tools/disc/pcfx_master.py master $(DISC_CUE) $(MASTER_DIR) --name $(NAME) \
+	  --ddp $(DDP_DIR) $(if $(OPENDDP),--openddp $(OPENDDP))
 
 run: cd
 	$(PCFXEMU) $(if $(BIOSDIR),--bios-dir "$(BIOSDIR)") --pcfx --frames $(FRAMES) \
