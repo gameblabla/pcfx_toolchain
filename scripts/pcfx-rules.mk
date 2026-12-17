@@ -97,6 +97,9 @@ CDLINK_TXT      ?= $(BUILD)/cdlink.txt
 DISC_NAME       ?= $(NAME)
 MODE1           ?= 0
 SECTOR_SIZE     ?= $(if $(filter 1,$(MODE1)),2048,2352)
+# A command `cd` runs after finish_cd.py, e.g. to append a project's own track to $(DISC_CUE):
+# every target that relinks the disc (all, cd, run, icache, master, ...) then gets the full cue.
+CD_FINISH       ?=
 PCFX_WARNING     = $(or $(TRACK1_WAV),$(PCFX_TOOLKIT_ROOT)/tools/disc/warning.wav)
 CDDA_DIR        ?= $(PCFX_TOOLKIT_ROOT)/tools/disc/music
 OPENDDP         ?= $(PCFX_TOOLKIT_ROOT)/toolchain/bin/openddp
@@ -209,6 +212,7 @@ cd: $(CDLINK_TXT)
 	  done; \
 	  if [ "$$stable" = yes ]; then \
 	    $(PYTHON) $(PCFX_TOOLKIT_ROOT)/tools/disc/finish_cd.py $(DISC_CUE) $(SECTOR_SIZE) || exit 1; \
+	    $(if $(strip $(CD_FINISH)),$(CD_FINISH) || exit 1;) \
 	    echo "disc: $(DISC_CUE) (pass $$pass)"; exit 0; fi; \
 	done; echo 'Disc headers did not converge' >&2; exit 1
 endif
