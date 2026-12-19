@@ -195,10 +195,14 @@ the BIOS finds the boot track:
 3. Only if that fails: the linked LBA, then ± 150 and ± 300 sectors.
 4. Check every candidate by a header/magic in its first sector; never trust a guessed LBA.
 
-Reusable code: `examples/rainbow-movie/src/rainbow_disc.c` (`Disc_DataTracks`,
-`Disc_Locate`, `Disc_ReadToKram`). FE_game goes further: a second copy of its archive in
-tracks of its own (read when a sector fails its sum), marker sectors naming each extra
-track, and endless recovery after a disc is taken out (`FE_game docs/PCFX-PORT.md`).
+Reusable code: `examples/rainbow-movie/src/rainbow_disc.c` (reused from Time Gal PC-FX:
+`Disc_DataTracks`, `Disc_Locate`, `Disc_SetBlock` for 2324 B Form 2 or 2048 B Mode 1,
+`Disc_ReadToKram`, `Disc_ReadVerified`, `Disc_ReadLaidOut`, `Disc_ReadToRam`,
+`Disc_SetPatience`, `Disc_MediaFault`, `Disc_SetIdle`). Combined with `tools/rainbow/f2track.py`
+(`MOVIE_COPIES=2` by default) and `tools/rainbow/checks.py`, it detects damaged Form 2 sectors
+via per-8-sector-group checksums, repairs them, or switches to the second copy. CPU PIO reads
+of leftover data stop the sound timer to avoid the console bus-poisoning erratum
+(`pcfxemu docs/king-pio-read-erratum.md`).
 
 Tested (pcfx-headless, 2026-12-15): a disc whose data track was moved 450 sectors **after**
 linking (`pcfx_master.py --relocate-test`) is found through the TOC and plays; the same

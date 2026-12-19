@@ -83,10 +83,13 @@ reads video; the shape (XenoSaga `movie.c`, emulator-verified, not yet on a cons
 - Refill: the CPU copies each chunk's sound into the ring at its place in the stream
   (`sum of earlier chunks' words mod ring length`), never more than three chunks ahead of
   the voice; a chunk copied after its time counts as **late sound** (the gate checks 0).
-- Encoder: `tools/rainbow/king_adpcm_enc.c` (`toolchain/bin/king-adpcm-enc RATE [--normalize]
-  < mono.s16le > out`): pcfxemu's decoder model, greedy closed loop, four 4-bit codes per
-  word, first sample in bits 0..3; byte-identical to FE_game's `adpcm_enc`. The level is kept
-  (only halved into 15 bits); `--normalize` raises quiet effects.
+- Encoder (movies / high quality): `tools/rainbow/king_adpcm_beam.c` (beam-search encoder
+  with `--land`, ~2.1 dB higher SNR at rate code 0 and ~9.9 dB at rate code 1 than greedy;
+  ends cleanly in reset state `(0, 0)` for seamless movie chaining). Greedy encoder:
+  `tools/rainbow/king_adpcm_enc.c` (`toolchain/bin/king-adpcm-enc RATE [--normalize]
+  < mono.s16le > out`, byte-identical to FE_game's `adpcm_enc`).
+- Note: in Time Gal's `examples/rainbow-movie/src/rainbow_player.c`, the ADPCM rings live at
+  KRAM page 1 words `0x30000` (left) and `0x38000` (right), 32K words each.
 - Check stereo with `pcfx-headless --wav`: an FFT of each channel against the source (the
   example's test clip puts 440 Hz left, 660 Hz right).
 

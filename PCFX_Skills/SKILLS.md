@@ -42,7 +42,7 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | Code uses `eris_*` / `<eris/...>` / `-leris`, or was just moved to libpcfx | **pcfx-liberis-port** |
 | Link errors, bad CD image | **pcfx-bringup** |
 | Adding assets, loading at runtime, out of RAM | **pcfx-cd-assets** |
-| **Put a video (mp4/mkv) on a disc**, FMV intro/cutscene with sound, `Play_Video` | **pcfx-rainbow §8** (`examples/rainbow-movie`: drop it in `input/`, `make`), then pcfx-audio §1b |
+| **Put a video (mp4/mkv) on a disc**, FMV intro/cutscene with sound, `Rainbow_Play` | **pcfx-rainbow §8** (`examples/rainbow-movie`: drop it in `input/`, `make`), then pcfx-audio §1b |
 | Mixed-mode discs, MODE1/2352 or MODE1/2048, disc going to a **pressing plant**, DDP, audio track 1, gaps; data found on a CD-R but not on a pressed disc | **pcfx-cd-assets §7–§8** (TOC-first lookup; `make master` / `make ddp`; `tools/disc/README.md`) |
 | Strict renderer: no newlib/libc, float, int64, software helpers, timer or IRQ handler | **pcfx-freestanding-runtime** |
 
@@ -148,9 +148,9 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | `pcfx-color-verification` | numeric proof of on-screen colour vs. intended palette word; names wrong-colour-format bugs (RGB332/RGB555/RGB444 vs. real YUV) | `check_palette_reference.py` |
 | `pcfx-frame-timing` | raster double-read bug, vblank window, 60/N, timer IRQ | |
 | `pcfx-input` | FX-Pad and mouse, button masks, edge detection, scripting | |
-| `pcfx-audio` | KING ADPCM, streaming stereo ADPCM rings, PSG, CD-DA, KRAM contention | `tools/rainbow/king_adpcm_enc.c` |
+| `pcfx-audio` | KING ADPCM, streaming stereo ADPCM rings, PSG, CD-DA, KRAM contention | `tools/rainbow/king_adpcm_beam.c`, `king_adpcm_enc.c` |
 | `pcfx-2d-code-examples` | Copy-pasteable CD-DA/ADPCM, VDC 16-colour and 256-colour dual-VDC, KING scrolling, and microcode examples from working projects | |
-| `pcfx-rainbow` | HuC6271 RAINBOW video: templates, stream format, still-image, PCFV and RMV1 movie authoring, the 256×480i movie player (`Play_Video`), per-field re-arm, scrolling, layer mix, emulator gates | `tools/rainbow/`, `examples/rainbow-still/`, `examples/rainbow-movie/` |
+| `pcfx-rainbow` | HuC6271 RAINBOW video: templates, stream format, still-image, PCFV and RMV2 movie authoring, the 256×448/480i Mode 2 Form 2 movie player (`Rainbow_Play`/`Rainbow_Service`), per-field re-arm, scrolling, layer mix, emulator gates | `tools/rainbow/`, `examples/rainbow-still/`, `examples/rainbow-movie/` |
 | `pcfx-liberis-port` | liberis → libpcfx mapping, non-equivalent calls (VDC CR, KRAM pages, SCSI teardown), header collisions, baseline-first porting | |
 | `pcfx-regression-triage` | worked-before/broken-now procedure: baseline, fresh emulator, hot-PC spin finding, map-based state, gated fix | |
 | `pcfx-emulator-testing` | pcfx-headless, boot delay, input files, what it can't prove | |
