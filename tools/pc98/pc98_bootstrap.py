@@ -27,6 +27,7 @@ sys.path.insert(0, HERE)
 import exepack  # noqa: E402
 import pc98_disk_extract as disk  # noqa: E402
 import pc98_music_scan as mscan  # noqa: E402
+import pc98_probe  # noqa: E402
 import unlz  # noqa: E402
 
 
@@ -34,7 +35,7 @@ def is_exepack(data: bytes) -> bool:
     return b"Packed file is corrupt" in data and len(data) >= 32 and data[:2] in (b"MZ", b"ZM")
 
 
-def run_bootstrap(image_path: str, dest: str, name: str, no_template: bool, trace_x86: bool) -> int:
+def run_bootstrap(image_path: str, dest: str, name: str, no_template: bool, trace_x86: bool, template: str = "pc98-480i") -> int:
     image_path = os.path.abspath(image_path)
     dest = os.path.abspath(dest)
     if not os.path.isfile(image_path):
@@ -44,7 +45,7 @@ def run_bootstrap(image_path: str, dest: str, name: str, no_template: bool, trac
     if not no_template and not os.path.exists(os.path.join(dest, "Makefile")):
         new_proj = os.path.join(TOOLKIT_ROOT, "scripts", "new-project.sh")
         if os.path.isfile(new_proj):
-            subprocess.run([new_proj, name, dest], check=True)
+            subprocess.run([new_proj, "--template", template, name, dest], check=True)
     os.makedirs(dest, exist_ok=True)
     for sub in ("work/extracted", "work/unpacked", "work/midi", "art/png", "art/epx", "work/music"):
         os.makedirs(os.path.join(dest, sub), exist_ok=True)
@@ -130,7 +131,17 @@ def run_bootstrap(image_path: str, dest: str, name: str, no_template: bool, trac
                     f.write(blob[off : off + length])
                 midi_extracted.append({"src": rel, "out": os.path.relpath(mid_p, dest), "bytes": length})
 
-    # 3. Optional Capstone x86-16 trace of unpacked/standalone EXEs
+    # 3. Auto-probe largest archive candidates so transform/directory hints land in PC98_REPORT.md
+    archive_probes = {}
+    sorted_archives = sorted(archive_candidates, key=lambda x: -x["size"])[:15]
+    for a in sorted_archives:
+        full_p = os.path.join(ext_root, a["path"])
+        try:
+            archive_probes[a["path"]] = pc98_probe.probe_file(full_p)
+        except Exception as e:
+            archive_probes[a["path"]] = {"error": str(e)}
+
+    # 4. Optional Capstone x86-16 trace of unpacked/standalone EXEs
     x86_traces = []
     if trace_x86:
         try:
@@ -161,6 +172,7 @@ def run_bootstrap(image_path: str, dest: str, name: str, no_template: bool, trac
         "extensions": dict(exts.most_common(30)),
         "executables": sorted(exes, key=lambda x: -x["size"]),
         "archive_candidates": sorted(archive_candidates, key=lambda x: -x["size"])[:25],
+        "archive_probes": archive_probes,
         "unpacked": unpacked,
         "music_hits": music_hits[:50],
         "midi_extracted": midi_extracted,
@@ -187,7 +199,38 @@ def run_bootstrap(image_path: str, dest: str, name: str, no_template: bool, trac
     if report["archive_candidates"]:
         lines.append("\n## Large Data / Archive Candidates")
         for a in report["archive_candidates"][:15]:
-            lines.append(f"- `{a['path']}` ({a['size']:,} B)")
+            pr = archive_probes.get(a["path"])
+            if pr and "error" not in pr:
+                comp = " `[COMPRESSED?]`" if pr.get("likely_compressed") else ""
+                lines.append(f"- `{a['path']}` ({a['size']:,} B, H={pr['entropy_head64k']}{comp})")
+                obf = pr.get("obfuscation_hint")
+                if obf:
+                    lines.append(
+                        f"  - `obf?`: `{obf['transform']}` reveals {obf['filename_hits']} filenames: "
+                        + ", ".join(f"`{s}`" for s in obf["sample"][:6])
+                        + f" | head: `|{obf['head32_ascii']}|`"
+                    )
+                    oft = obf.get("filename_table")
+                    if oft:
+                        lines.append(
+                            f"  - `dir?`: stride={oft['stride']} B @ {oft['first_name_offset']} "
+                            f"({oft['count_detected']}+ entries)"
+                        )
+                elif pr.get("filename_table"):
+                    ft = pr["filename_table"]
+                    lines.append(
+                        f"  - `dir?`: stride={ft['stride']} B @ {ft['first_name_offset']} "
+                        f"({ft['count_detected']}+ entries): {', '.join(ft['sample'][:4])}"
+                    )
+                for ot in pr.get("offset_tables", [])[:2]:
+                    lines.append(
+                        f"  - `tbl?`: u{ot['width']} ~{ot['estimated_entries']} entries: "
+                        + ", ".join(ot["first_offsets"][:6])
+                    )
+                for s in pr.get("signatures", [])[:3]:
+                    lines.append(f"  - `sig`: {s['label']} @ {s['offset']}")
+            else:
+                lines.append(f"- `{a['path']}` ({a['size']:,} B)")
     if unpacked:
         lines.append("\n## Unpacked Files (`work/unpacked/`)")
         for u in unpacked[:20]:
@@ -209,9 +252,28 @@ def run_bootstrap(image_path: str, dest: str, name: str, no_template: bool, trac
     with open(os.path.join(dest, "PC98_REPORT.md"), "w") as f:
         f.write("\n".join(lines))
 
+    checklist = [
+        "# PC-98 -> PC-FX Port Checklist",
+        "",
+        "Run these gates in order (do not skip ahead to placeholder art):",
+        "",
+        f"- [ ] 1. **Probe unknown archives**: `python3 {TOOLKIT_ROOT}/tools/pc98/pc98_probe.py work/extracted/`",
+        f"- [ ] 2. **Identify raw planar layout** (if uncompressed): `python3 {TOOLKIT_ROOT}/tools/pc98/pc98_gfx_sweep.py <raw> work/sweep.png`",
+        "- [ ] 3. **Decode >= 1 real game PNG** into `art/png/` (no solid-color placeholders).",
+        f"- [ ] 4. **Upscale (optional EPX/Scale2X)**: `python3 {TOOLKIT_ROOT}/tools/pc98/pc98_gfx_tool.py scale2x art/png art/epx`",
+        f"- [ ] 5. **Pack 480i asset blob**: `python3 {TOOLKIT_ROOT}/tools/pc98/pc98_pack_assets.py <png> build`",
+        f"- [ ] 6. **Lint C code & PNGs**: `python3 {TOOLKIT_ROOT}/tools/pc98/pcfx_lint.py .`",
+        "- [ ] 7. **Build bootable disc**: `make cd` (produces `.cue`/`.bin`).",
+        "- [ ] 8. **Verify in emulator**: `./scripts/run-headless.sh --pcfx --frames 1800 --screenshot build/shot.png <game.cue>`",
+        "",
+    ]
+    with open(os.path.join(dest, "CHECKLIST.md"), "w") as f:
+        f.write("\n".join(checklist))
+
     print(f"Bootstrapped {dest}")
     print(f"  Extracted: {len(extracted)} files ({report['total_bytes']:,} B) | Unpacked: {len(unpacked)} | Music hits: {len(music_hits)} | MIDIs carved: {len(midi_extracted)}")
     print(f"  Report: {os.path.join(dest, 'PC98_REPORT.md')}")
+    print(f"  Checklist: {os.path.join(dest, 'CHECKLIST.md')}")
     return 0
 
 
@@ -220,10 +282,12 @@ def main():
     ap.add_argument("image", help="Path to PC-98 .hdi / .fdi / .hdm / raw disk image")
     ap.add_argument("dest", help="Target project directory to create/populate")
     ap.add_argument("--name", default="pc98_port", help="PC-FX project name (default: pc98_port)")
+    ap.add_argument("--template", default="pc98-480i", choices=("hello", "pc98-480i"),
+                    help="Project template (default: pc98-480i)")
     ap.add_argument("--no-template", action="store_true", help="Skip scripts/new-project.sh template creation")
     ap.add_argument("--trace-x86", action="store_true", help="Run Capstone 16-bit trace on unpacked EXEPACKed EXEs")
     args = ap.parse_args()
-    return run_bootstrap(args.image, args.dest, args.name, args.no_template, args.trace_x86)
+    return run_bootstrap(args.image, args.dest, args.name, args.no_template, args.trace_x86, args.template)
 
 
 if __name__ == "__main__":

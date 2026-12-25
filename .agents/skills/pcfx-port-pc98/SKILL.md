@@ -13,6 +13,13 @@ Keep all game-specific offsets, tile tables, and decompression constants inside 
 game project's own `tools/` and `src/` — never hardcode one game's layout into shared
 tooling.
 
+## Cold-Start Rules (Read First)
+
+1. **Bootstrap first:** run `python3 tools/pc98/pc98_bootstrap.py <game.hdi> <dest> --name <name> --trace-x86` instead of hand-writing FAT/HDI parsers.
+2. **Probe unknown archives with `pc98_probe.py` (don't regex-scan blindly):** check `PC98_REPORT.md` or run `python3 tools/pc98/pc98_probe.py work/extracted/`. If `XOR`/`ROL8` leaves `/` in extensions or offsets past `file_size`, check **16-bit word rotations (`ROL16`, `<H`/`>H`)** and verify `offset[i] + size[i] <= offset[i+1] <= file_size` before extracting.
+3. **Time-box unknown compression & reach `make cd` fast:** if an archive body isn't a known magic (`LZ\x1A`, EXEPACK), either trace the `.EXE` loader (`disasm_16.py`) or park it and build a **bootable `make cd` vertical slice** first.
+4. **Workspace hygiene:** write intermediate extracts to `work/unpacked/` (not `/tmp/`), cap noisy shell dumps with `| head`, and parenthesize Python bitmasks as `(c & 0x7f) + 1`.
+
 ---
 
 ## 1. Platform Comparison & Mapping Matrix
