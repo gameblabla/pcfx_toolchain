@@ -23,7 +23,7 @@ Fix the deliverable before choosing algorithms or writing code. Never let a late
 
 | Constraint | Value to pin upfront | PC-FX limit / reference |
 |---|---|---|
-| Display mode | `256×240` (5 MHz) / `320×240` (7 MHz) / mixed-mode `427×480i` (7 MHz VDC + KING/RAINBOW) | `pcfx-mixed-mode-graphics`, `pcfx-frame-timing`, `pcfx-2d-picture` |
+| Display mode | `256×240` (5 MHz) / `320×240` or `341×480i` VDC (7 MHz; KING/RAINBOW stay `256×480i`) / mixed-mode `427×480i` | `pcfx-mixed-mode-graphics`, `pcfx-frame-timing`, `pcfx-2d-picture` |
 | Active frame target | `60 fps` (1 field) / `30 fps` (2 fields) / `20 fps` | Vblank is raster `262` and `0..21` |
 | Main RAM budget | `.text` + `.rodata` + `.data` + `.bss` + heap | **2 MB** total main RAM |
 | KRAM budget | Page 0 words + Page 1 words | **1 MB** total: **2 pages × 262,144 16-bit words (`0x40000`)** in 4-Mbit mode (`REG.61 = 1`) |

@@ -92,8 +92,10 @@ How the **~427 effective horizontal pixels per line** actually work on the HuC62
 
 - **The 1024-tick mixer grid:** in **7 MHz dot-clock mode**, the HuC6261 composes on a
   **1024-clock (tick)** horizontal grid (21.477 MHz reference).
-  - **1 VDC dot = 3 mixer ticks** (~341 dots across the line).
-  - **1 KING dot = 4 mixer ticks** (256 dots across the line).
+  - **1 VDC dot = 3 mixer ticks** → **`341` pixels wide** (`341×480i` is directly
+    feasible on the VDCs when Tetsu is set to interlaced).
+  - **1 KING / RAINBOW dot = 4 mixer ticks** → **`256` pixels wide** (`256×480i` even
+    when Tetsu is set to interlaced `480i` in 7 MHz mode).
 - **Why ~427 pixels/line:** `lcm(3, 4) = 12` mixer ticks. Within each 12-tick group,
   VDC dots step at `0, 3, 6, 9` and KING dots step at `0, 4, 8` — producing **5 distinct
   color-transition intervals** per 12 ticks (`5/12 × 1024 ≈ 426.7` ≈ **427 effective

@@ -20,7 +20,7 @@ tooling.
 | Subsystem | NEC PC-9801 (typical 16-color game) | NEC PC-FX target | Mapping decision |
 |---|---|---|---|
 | **CPU** | V30 / 80286 / 386 (16-bit segments, slow VRAM) | V810 (32-bit flat RISC, 21.477 MHz, 1 KB icache) | Rewrite hot loops in flat 32-bit C / fixed-point; no `float` in hot code |
-| **Resolution** | `640×400` (often 2×1 wide-pixel or 16-px tile grid) | `256×240` (5 MHz), `320×240` (7 MHz), or mixed-mode **`427×480i`** (7 MHz VDC + KING/RAINBOW) | Pick **one** canonical output contract (see §2) |
+| **Resolution** | `640×400` (often 2×1 wide-pixel or 16-px tile grid) | `256×240` (5 MHz), `320×240` / `341×480i` VDC (7 MHz; KING/RAINBOW stay `256×480i`), or mixed-mode **`427×480i`** | Pick **one** canonical output contract (see §2) |
 | **Graphics RAM** | 4 planar 1-bit layers (`B`, `R`, `G`, `E`) | VDC0/1 (4bpp tile/sprite) + KING BG (2/4/8bpp or YUV) | Decode planes offline into chunky or VDC 4bpp tile format |
 | **Palette** | 16 colors from 4096 (4-bit R, G, B each: `0..15`) | 512 entries of `Y8U4V4` in HuC6261 | Expand 4-bit channel `c -> c * 17`, then convert via `rgb_to_yuv.py` |
 | **Text / HUD** | Separate text VRAM (80×25 / 40×25 ANK/kanji) | Dedicated VDC tilemap layer | Keeps UI sharp & free of software redraws |
@@ -45,10 +45,12 @@ mapping strategy upfront and put the scale constants in **one shared header**:
    - `640×400 -> 320×200` (centered in `320×240` with a 20-px top/bottom margin or HUD
      bar). Preserves exact aspect proportions with zero horizontal blur.
 3. **Mixed-mode `427×480i` presentation (7 MHz 1024-tick mixer grid, preserves high detail):**
-   - In **7 MHz dot-clock mode**, the HuC6261 mixer runs on a **1024-tick grid**: a
-     **VDC dot is 3 ticks** (~341 dots) and a **KING dot is 4 ticks** (256 dots).
-     Because `lcm(3, 4) = 12`, leaving transparent pixels on the upper layer so the
-     lower layer shows **through** gives **5 color transitions per 12 ticks**
+   - **VDC-only `341×480i`:** in 7 MHz mode, VDCs natively reach **`341` pixels wide**
+     (`341×480i`), while **KING and RAINBOW remain `256×480i`** when Tetsu is interlaced.
+   - **Mixed-mode `427×480i`:** in 7 MHz mode, the HuC6261 mixer runs on a **1024-tick
+     grid**: a **VDC dot is 3 ticks** (341 dots) and a **KING/RAINBOW dot is 4 ticks**
+     (256 dots). Because `lcm(3, 4) = 12`, leaving transparent pixels on the upper layer
+     so the lower layer shows **through** gives **5 color transitions per 12 ticks**
      (`~427` effective horizontal pixels/line).
    - Paired with **480i interlaced fields** (each field draws its own 240 lines and its
      own half of each sprite), this preserves PC-98 `640×400` artwork far more faithfully
