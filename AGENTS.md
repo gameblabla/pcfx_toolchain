@@ -55,6 +55,11 @@ headless testing.
   fallback when a project cannot make a standard disc image. The current headless
   emulator still needs a compatible BIOS image to initialize its machine; it is not
   a BIOS-free emulator.
+- Any skill added or updated in `PCFX_Skills/` must work across projects: avoid
+  hardcoding project- or game-specific filenames, symbols, offsets, or conventions.
+  Keep examples generic unless a pattern is broadly applicable across PC-FX projects,
+  or belongs in a general-purpose offline tool (for example, converting PC-98 graphics
+  or another popular file format).
 
 ## Normal workflow
 
