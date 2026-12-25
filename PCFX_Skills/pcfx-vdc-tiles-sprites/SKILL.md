@@ -45,6 +45,50 @@ vdc_vram_write(VDC0, word);      /* address auto-increments */
 The increment step is set in the control register (`VDC_CR_IW_01/20/40/80`) — the `0x20`
 /`0x40`/`0x80` steps exist for writing column-wise. Raw registers: `vdc_setreg(chip, reg, val)`.
 
+### Alternating writes to both VDCs (dual-VDC streaming)
+
+When streaming tile patterns to **both** VDC-A (`0x404`) and VDC-B (`0x504`) in the same
+pass (for example, full-screen dual-VDC animation or tile updates), writing all of VDC-A
+and then all of VDC-B stalls on each chip's VRAM write slot in turn. Alternating
+`out.h` writes between `0x404` and `0x504` lets one VDC accept its word while the other
+VDC accepts its word too. Load pairs of 16-bit words with 32-bit `ld.w` and shift out the
+upper half with `shr 16` (from Rusty's `src/still.c`, `both_write`):
+
+```c
+/* n words (a multiple of 4) for each VDC, by turns: while one takes its word
+   the other one does, too. */
+static void both_write(const u16 *a, const u16 *b, u32 n) {
+    u32 w, x, y, z;
+    n >>= 2;
+    __asm__ volatile (
+        "1:\tld.w 0[%0], %3\n\tld.w 0[%1], %4\n\tld.w 4[%0], %5\n\tld.w 4[%1], %6\n\t"
+        "out.h %3, 0x404[r0]\n\tout.h %4, 0x504[r0]\n\t"
+        "shr 16, %3\n\tshr 16, %4\n\t"
+        "out.h %3, 0x404[r0]\n\tout.h %4, 0x504[r0]\n\t"
+        "movea 8, %0, %0\n\tmovea 8, %1, %1\n\t"
+        "out.h %5, 0x404[r0]\n\tout.h %6, 0x504[r0]\n\t"
+        "shr 16, %5\n\tshr 16, %6\n\t"
+        "out.h %5, 0x404[r0]\n\tout.h %6, 0x504[r0]\n\t"
+        "add -1, %2\n\tbne 1b"
+        : "+r"(a), "+r"(b), "+r"(n), "=&r"(w), "=&r"(x), "=&r"(y), "=&r"(z)
+        : : "memory");
+}
+```
+
+Ensure both VDCs' VRAM write addresses (`MAWR`) are already set and their `CR` increment
+matches (`VDC_CR_IW_01`). Measure in the emulator (`v810sim` / `pcfx-headless-prof`) and
+on retail hardware before assuming the exact gain for your display timing.
+
+### Staging dual-VDC animated cells through free VRAM
+
+If a dual-VDC still/cutscene state changes more cells than fit inside a single field's
+VRAM write budget, do **not** overwrite live tiles in place. Keep a free VRAM ring buffer,
+write the next state's changed cells into free tiles across one or more fields, and only
+update the BAT entries (`disp_vram(VDC0, at)` / `disp_vram(VDC1, at)`) on the field where
+the new cells are complete. (In Rusty's opening film, `still_film` buffers one field's
+new cells into free VRAM, flips that field's map, then reuses the freed cells for the
+other field.)
+
 ## 3. Tilemap (BAT) and scrolling
 
 Virtual map size is chosen with `VDC_MWR_SCREEN_*`:

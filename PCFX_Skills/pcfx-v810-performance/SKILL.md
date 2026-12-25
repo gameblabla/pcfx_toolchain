@@ -117,6 +117,30 @@ benchmark, and the notes do not isolate KRAM writes as the cause of that gap. It
 reason to measure KRAM-output-heavy renderers on hardware rather than trust emulator
 frame rate alone.
 
+#### KING microprogram: space free CPU slots apart
+
+When the CPU must write to the **same KRAM bank** that the display is actively fetching,
+do not bunch the display's fetch slots at the start of the 8-slot bank group (e.g., slots
+`0..5` used, `6..7` free). In Rusty's `disp.c` (`king_fetch`), six reads (BG0 ×4 + BG1 ×2)
+leave two free slots per 8-slot bank group; spacing them apart as slots **3 and 7**
+instead of **6 and 7** cut the measured emulator interval for writing into the active bank
+from one word every **32 clocks** to **16 clocks** (about twice as often):
+
+```c
+/* Each plane's reads stay in ascending order (HuC6272 manual 3.6.7 4)(A)),
+   with the two free slots spaced maximally apart (3 and 7). */
+static const u16 SLOTS[8] = {
+    KING_CODE_BG0_CG_0, KING_CODE_BG0_CG_1, KING_CODE_BG0_CG_2, KING_CODE_NOP,
+    KING_CODE_BG0_CG_3, KING_CODE_BG1_CG_0, KING_CODE_BG1_CG_1, KING_CODE_NOP
+};
+for (i = 0; i < 16; i++)
+    micro[i] = (i >> 3 == bank) ? SLOTS[i & 7] : KING_CODE_NOP;
+```
+
+Always keep each plane's reads in ascending order (`CG_0`, `CG_1`, `CG_2`, `CG_3`), per
+the HuC6272 manual §3.6.7 4)(A). This relies on the emulator's slot timing; verify on
+retail hardware as well.
+
 #### Writes while the display fetches (console lab, FE_game)
 
 The idle-bank figure above is the best case. A KRAM write waits while the BGs fetch
@@ -148,7 +172,25 @@ output traffic on hardware, and per-call overhead on 1000+ calls/frame move the 
 - A hot loop **larger than 1 KB evicts itself every iteration**. Shrinking doom-pcfx's
   Duff-device drawers from 16× to 8× so they fit was **+12.9% fps**. 4× measured identical
   to 8× — once it fits, fewer branches wins.
-- A hot loop that aliases its caller/callee cache indices evicts itself on every call.
+- **Preload the next cell's pointer before KRAM writes, and skip unchanged runs by byte.**
+  In Rusty's `scenery.c` (`king_column` / `king_eight_next`), loading `c[1]` inside the
+  same asm block as the 8 `ld.h` loads for the current cell keeps the next cell ready
+  before KING drains. Combine with a bitmask that skips 8 zero bits at a time
+  (`while (!(need & 0xFF)) { need >>= 8; c += 8; at += 64 * KROW; }`) and only looks up
+  rows whose mask bit is set (`column_cells`).
+- **Split large multi-stage loops so each phase fits the 1 KB icache.**
+  In Rusty, `scenery_fill` (5.5 KB total, spending 39% of its time waiting on instruction
+  fetches) and `sprites` were split into separate loops (`plan_rows`, `plan_made`,
+  `fill_rows`; `jobs`, `sprites_between`) so each loop owns the 1 KB cache. One loop
+  calling the other took ~1.5× as long.
+- **Avoid discarding whole KING pictures on minor layout/scroll changes.**
+  In Rusty stage 7, `windows_new()` and `bands_rows()` threw away and redrew entire
+  KING pictures (~500 display lines) whenever a scrolling band count or boundary shifted
+  by a row; keeping and merging the unchanged rows eliminated those frame-drop bursts.
+- **Batch `out.h` writes across independent chips.** When writing both VDC-A (`0x404`) and
+  VDC-B (`0x504`), alternating writes with 32-bit `ld.w` loads avoids stalling on each
+  chip back to back ([pcfx-vdc-tiles-sprites] §2).
+- **A hot loop that aliases its caller/callee cache indices** evicts itself on every call.
   doom-pcfx places hot routines at explicit linker offsets to control this.
 - **±3% layout noise floor**: ANY code change anywhere reshuffles icache conflicts and
   moves fps by up to ±3% (±2 ms/frame). **A predicted win under ~1 ms/frame is
@@ -262,6 +304,7 @@ refill also steals the open data page.
 | FE_game map: unchanged rows not uploaded (per-row Fletcher sums) | 31.6 → 18 fields a picture |
 | FE_game map: tactics BG1 in 256 colours (4 fetch slots) instead of 64K | 814 → 721 fields |
 | Cube template: frame clear kept as word stores, not a clang `memset` call | 3.3 → 2.0 fields a pair |
+| Rusty (2D mixed KING+VDC, all 10 stages, emulator): space KING microprogram free slots (3 & 7 vs 6 & 7), `king_eight_next` pointer preload + byte-skipping bitmask, split `scenery_fill`/`sprites` loops for 1 KB icache, exclude busy-wait loops from `icache.sh` traces | 273 → **189 late steps** (of 170,901); **113.6 → 100.0** lines/step; steps >200 lines 9,171 → **2,732**; 59.91 → **59.94 fps** avg |
 
 ### Failed — do not retry without new information
 

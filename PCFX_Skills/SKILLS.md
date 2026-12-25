@@ -82,7 +82,8 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | Shared skeleton, compatible COLLADA clips, runtime animation/movement, compressed clip archive | **pcfx-character-animation**, plus pcfx-character-8bpp and pcfx-cd-assets |
 | A per-pixel inner loop, span/column drawer, texture mapper | **pcfx-3d-rasterizer**, with **pcfx-v810-performance** |
 | A mesh renderer (character, models): overdraw, triangle setup, 16bpp, 480i, upload cost | **pcfx-3d-rasterizer §0 and §8** (FE_game, the gold standard), then **pcfx-3d-pipeline** for the verified small version |
-| Uploading a RAM frame to KRAM is slow; writes wait while the display fetches | **pcfx-3d-rasterizer §0, §8.6**, **pcfx-v810-performance §2.1** (console costs by fetch-slot load) |
+| Uploading a RAM frame to KRAM is slow; writes wait while the display fetches | **pcfx-3d-rasterizer §0, §8.6**, **pcfx-v810-performance §2.1** (console costs by fetch-slot load; spacing KING microprogram free slots apart) |
+| Writing both VDCs (dual-VDC tiles/animation) is slow or stalls on each chip in turn | **pcfx-vdc-tiles-sprites §2** (`both_write`: alternate `0x404`/`0x504` `out.h` with 32-bit `ld.w`, and free-VRAM ring staging) |
 | A clear or copy loop is hot, or a profile shows `memset`/`memcpy` | **pcfx-v810-performance §5** (clang loop-idiom calls; libgamefx `memset` is bytewise) |
 | Hot code is spread over many functions; icache misses after every change | **pcfx-optimize-loop §5b** (a layout trained on fetch traces) |
 | Writing or optimizing ordinary C for the V810 (LLVM clang); signedness, integer promotions, and generated code | **pcfx-v810-c**, then **pcfx-v810-profiling** and **pcfx-v810-performance** for measured performance work |
