@@ -19,7 +19,7 @@ If you catch yourself about to write anything in the left column, stop and use t
 | Poll a status bit at `0x80000004` (or the VDC status VD bit, `0x80000400` & `0x20`) for vblank | Read the **Tetsu raster counter at I/O port `0x300`**, and you must read it **twice until two reads agree** (hardware bug). VD only rises while VDC CR bit 3 is set, so one CR write turns that wait into a permanent black screen. See [pcfx-frame-timing]. |
 | Build the CD with `mkfxiso` / `cdrecord` / `mkisofs` | `make cd` with `scripts/pcfx-rules.mk`. See [pcfx-bringup]. |
 | There's a 3D accelerator you can use | The HuC6273 "Aurora" 3D chip exists **only on the PC-FXGA development board**, not in a retail PC-FX. **All 3D here is 100% software on the V810.** |
-| Screen is 320x224 | 256x240 at the 5 MHz dotclock (what everything here uses), or 320 wide at 7 MHz. |
+| Screen is 320x224 | 256x240 at the 5 MHz dotclock (what everything here uses), or **341 wide** on the VDCs at 7 MHz (not 320; 320-wide games can be adapted by centering on VDC). **KING and RAINBOW are 256 wide only.** VDC is **2D only**, so **3D titles should prefer KING**; mixed-mode graphics is only practical for **2D games**. |
 | `in.h` reads main RAM | `in.*`/`out.*` are **I/O bus only**. `in.*` from main RAM returns 0. Use `ld.*`/`st.*` for RAM. |
 
 **Rule: if a fact is not in these skills or in the source of a project in this workspace,

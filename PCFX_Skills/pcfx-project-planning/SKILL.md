@@ -23,7 +23,7 @@ Fix the deliverable before choosing algorithms or writing code. Never let a late
 
 | Constraint | Value to pin upfront | PC-FX limit / reference |
 |---|---|---|
-| Display mode | `256×240` (5 MHz) / `320×240` or `341×480i` VDC (7 MHz; KING/RAINBOW stay `256×480i`) / mixed-mode `427×480i` | `pcfx-mixed-mode-graphics`, `pcfx-frame-timing`, `pcfx-2d-picture` |
+| Display mode | `256×240` (5 MHz) / `341×240` or `341×480i` VDC-only (7 MHz — **not** 320; center 320-wide games on VDC) / **2D-only** mixed-mode `427×480i`; **KING/RAINBOW are `256` wide only** | `pcfx-mixed-mode-graphics`, `pcfx-frame-timing`, `pcfx-2d-picture` |
 | Active frame target | `60 fps` (1 field) / `30 fps` (2 fields) / `20 fps` | Vblank is raster `262` and `0..21` |
 | Main RAM budget | `.text` + `.rodata` + `.data` + `.bss` + heap | **2 MB** total main RAM |
 | KRAM budget | Page 0 words + Page 1 words | **1 MB** total: **2 pages × 262,144 16-bit words (`0x40000`)** in 4-Mbit mode (`REG.61 = 1`) |
@@ -59,6 +59,11 @@ cheapest hardware engine that can draw it cleanly:
 | Music (while CD streams data/video) | **KING ADPCM** stereo ring | `31468.5 Hz` (rate 0) = 525 samples/field; shares KRAM page |
 | Sound effects | **KING ADPCM** resident bank | Packed into one KRAM bank; **never read CD from SFX/input paths** |
 | Simple beeps / fallback audio | **HuC6280 PSG** | Zero KRAM, cheap CPU |
+
+**2D vs 3D engine choice:** VDC0/VDC1 are **2D only** (tiles/sprites), and 7 MHz VDC
+mode is **341 pixels wide** (not 320; 320-wide games can be adapted by centering them on
+VDC). **3D titles should prefer KING**, which is **256 wide only**. **Mixed-mode
+graphics is only practical for 2D games.**
 
 **Non-negotiable KRAM boot rule:** write `KING REG.61 = 1` (`king_set_kram_mode()`)
 **before any other KING/KRAM access**. Emulators may forgive omitting it; retail BIOS

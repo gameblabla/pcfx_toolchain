@@ -17,7 +17,7 @@ mixed by Tetsu.
 ## 1. Bring-up
 
 ```c
-vdc_init_5MHz(VDC0);         /* 256-wide; vdc_init_7MHz for 320 */
+vdc_init_5MHz(VDC0);         /* 256-wide; vdc_init_7MHz is 341-wide (not 320 — center 320-wide games) */
 vdc_init_5MHz(VDC1);
 vdc_set_satb_address(VDC0, 0x7000);   /* sprite attribute table in VRAM */
 

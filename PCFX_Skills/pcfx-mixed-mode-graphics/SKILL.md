@@ -16,16 +16,22 @@ software framebuffer to draw everything. The HuC6261 (Tetsu) composites:
 
 Read this skill before designing a screen that uses more than one engine.
 
+> **2D vs 3D & width constraint:** VDC0/VDC1 are **2D only** (tiles/sprites: `256` wide
+> at 5 MHz, **`341` pixels wide** at 7 MHz — **not** 320; 320-wide games must be centered
+> inside 341). **KING and RAINBOW are `256` wide only** in both 5 MHz and 7 MHz modes.
+> Consequently, **mixed-mode graphics is only practical for 2D games**; **3D titles
+> should prefer KING** (`256` wide).
+
 ---
 
 ## 1. Engine Capabilities & Tradeoffs
 
 | Engine | Best role | Resolution / format | Memory home | Per-frame cost |
 |---|---|---|---|---|
-| **VDC0 / VDC1 BG** | Crisp tilemaps, HUD, dialog, parallax | 8×8 4bpp tiles (16 cols/group) | 64 KB VRAM each | Very low (hardware scroll + dirty tiles) |
-| **VDC0 / VDC1 SPR** | Player, enemies, bullets, cursor, portraits | 4bpp sprites (16×16..32×64) | Shared in 64 KB VRAM | Very low (SATB DMA in vblank) |
-| **KING BG0..3** | Large bitmap, 256-col scenery, parallax, mode-7 floor | 2/4/8bpp indexed, 64K/16M YUV, affine | **One** KRAM page (262,144 words) | Medium–high if CPU redraws every frame |
-| **RAINBOW** | Full-screen anime/painted art, sky, FMV | YUV/DCT 16-line macroblock strips | Streamed via KING SCSI/CD DMA | Low CPU, consumes DMA & KRAM bandwidth |
+| **VDC0 / VDC1 BG** | Crisp 2D tilemaps, HUD, dialog, parallax | 8×8 4bpp tiles (16 cols/group); 256 (5 MHz) / **341** (7 MHz) wide | 64 KB VRAM each | Very low (hardware scroll + dirty tiles) |
+| **VDC0 / VDC1 SPR** | 2D player, enemies, bullets, cursor, portraits | 4bpp sprites (16×16..32×64); 256 (5 MHz) / **341** (7 MHz) wide | Shared in 64 KB VRAM | Very low (SATB DMA in vblank) |
+| **KING BG0..3** | Large bitmap, 256-col scenery, parallax, mode-7 floor, **software 3D** | **256 wide only**; 2/4/8bpp indexed, 64K/16M YUV, affine | **One** KRAM page (262,144 words) | Medium–high if CPU redraws every frame |
+| **RAINBOW** | Full-screen anime/painted art, sky, FMV | **256 wide only**; YUV/DCT 16-line macroblock strips | Streamed via KING SCSI/CD DMA | Low CPU, consumes DMA & KRAM bandwidth |
 
 ---
 
@@ -92,10 +98,11 @@ How the **~427 effective horizontal pixels per line** actually work on the HuC62
 
 - **The 1024-tick mixer grid:** in **7 MHz dot-clock mode**, the HuC6261 composes on a
   **1024-clock (tick)** horizontal grid (21.477 MHz reference).
-  - **1 VDC dot = 3 mixer ticks** → **`341` pixels wide** (`341×480i` is directly
-    feasible on the VDCs when Tetsu is set to interlaced).
-  - **1 KING / RAINBOW dot = 4 mixer ticks** → **`256` pixels wide** (`256×480i` even
-    when Tetsu is set to interlaced `480i` in 7 MHz mode).
+  - **1 VDC dot = 3 mixer ticks** → **`341` pixels wide** (not `320`; `320`-wide games
+    can be adapted by centering them within the 341-wide VDC active area). `341×480i` is
+    directly feasible on the VDCs when Tetsu is set to interlaced.
+  - **1 KING / RAINBOW dot = 4 mixer ticks** → **`256` pixels wide only** (`256×240` or
+    `256×480i`, never `320` wide, even in 7 MHz mode).
 - **Why ~427 pixels/line:** `lcm(3, 4) = 12` mixer ticks. Within each 12-tick group,
   VDC dots step at `0, 3, 6, 9` and KING dots step at `0, 4, 8` — producing **5 distinct
   color-transition intervals** per 12 ticks (`5/12 × 1024 ≈ 426.7` ≈ **427 effective
@@ -130,8 +137,9 @@ How the **~427 effective horizontal pixels per line** actually work on the HuC62
   capture before claiming final accuracy.
 
 Always keep the **dot clock** consistent between Tetsu and both VDCs (`5 MHz` = 256 px
-wide, `7 MHz` = 320/341-dot grid, or `~427` effective mixed-mode). Mismatched dot clocks
-distort scaling or clip the edge.
+wide on both VDC and KING, `7 MHz` = **341-dot** VDC grid — not 320, center 320-wide
+games — while KING/RAINBOW remain **256 wide only**, or `~427` effective mixed-mode for
+**2D games**). Mismatched dot clocks distort scaling or clip the edge.
 
 ---
 

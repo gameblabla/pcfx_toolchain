@@ -1,6 +1,6 @@
 ---
 name: pcfx-port-pc98
-description: Generic playbook for porting NEC PC-9801 / V30 / 8086 / 16-color planar games (action, platformer, strategy, VN) to NEC PC-FX. Covers resolution and aspect mapping (640x400 to 256x240/320x240/480i), 4bpp planar graphics decoding to HuC6261 Y8U4V4, text-VRAM to VDC mapping, 16-bit code separation, input mapping, audio conversion routing, and vertical-slice verification.
+description: Generic playbook for porting NEC PC-9801 / V30 / 8086 / 16-color planar games (action, platformer, strategy, VN) to NEC PC-FX. Covers resolution and aspect mapping (640x400 to 256x240, 341x240/341x480i VDC with centered 320-wide content, or 427x480i 2D mixed-mode), 4bpp planar graphics decoding to HuC6261 Y8U4V4, text-VRAM to VDC mapping, 16-bit code separation, input mapping, audio conversion routing, and vertical-slice verification.
 ---
 
 # Porting NEC PC-9801 Games to PC-FX
@@ -20,7 +20,7 @@ tooling.
 | Subsystem | NEC PC-9801 (typical 16-color game) | NEC PC-FX target | Mapping decision |
 |---|---|---|---|
 | **CPU** | V30 / 80286 / 386 (16-bit segments, slow VRAM) | V810 (32-bit flat RISC, 21.477 MHz, 1 KB icache) | Rewrite hot loops in flat 32-bit C / fixed-point; no `float` in hot code |
-| **Resolution** | `640×400` (often 2×1 wide-pixel or 16-px tile grid) | `256×240` (5 MHz), `320×240` / `341×480i` VDC (7 MHz; KING/RAINBOW stay `256×480i`), or mixed-mode **`427×480i`** | Pick **one** canonical output contract (see §2) |
+| **Resolution** | `640×400` (often 2×1 wide-pixel or 16-px tile grid) | `256×240` (5 MHz), `341×240` / `341×480i` VDC-only (7 MHz — **not** 320; center 320-wide art on VDC), or **2D-only** mixed-mode **`427×480i`** (**KING/RAINBOW stay `256` wide only**) | Pick **one** canonical output contract (see §2) |
 | **Graphics RAM** | 4 planar 1-bit layers (`B`, `R`, `G`, `E`) | VDC0/1 (4bpp tile/sprite) + KING BG (2/4/8bpp or YUV) | Decode planes offline into chunky or VDC 4bpp tile format |
 | **Palette** | 16 colors from 4096 (4-bit R, G, B each: `0..15`) | 512 entries of `Y8U4V4` in HuC6261 | Expand 4-bit channel `c -> c * 17`, then convert via `rgb_to_yuv.py` |
 | **Text / HUD** | Separate text VRAM (80×25 / 40×25 ANK/kanji) | Dedicated VDC tilemap layer | Keeps UI sharp & free of software redraws |
@@ -32,26 +32,32 @@ tooling.
 
 ## 2. Resolution & Aspect-Ratio Strategy
 
-A PC-98 `640×400` screen does **not** fit 1:1 into `256×240` or `320×240`. Choose the
-mapping strategy upfront and put the scale constants in **one shared header**:
+A PC-98 `640×400` screen does **not** fit 1:1 into `256×240` or `341×240`. Remember:
+**7 MHz VDC mode is `341` pixels wide (not `320`)**, **KING and RAINBOW are `256` wide
+only**, and **VDC is 2D only** (so **3D titles should prefer KING**, and **mixed-mode
+graphics is only practical for 2D games**). Choose the mapping strategy upfront and put
+the scale constants in **one shared header**:
 
 1. **Active-playfield crop + camera scroll (best for action / platformers):**
    - Many PC-98 action games already render a playfield smaller than 640×400 (with a
      status bar or border). Measure the true playfield pixel dimensions first.
    - If the artwork uses 2:1 horizontal doubling or wide 16×16 / 32×16 cells, halve X
-     (`640 -> 320` on 7 MHz dot clock) and crop or scroll Y (`400 -> 240`, or fit HUD
-     into the bottom strip on a separate VDC layer).
+     (`640 -> 320` centered inside the **`341`-wide** 7 MHz VDC active area — never
+     assume a `320`-wide KING framebuffer!) and crop or scroll Y (`400 -> 240`, or fit
+     HUD into the bottom strip on a separate VDC layer).
 2. **2× horizontal / integer-or-filtered vertical downscale (best for full-screen stills & UI):**
-   - `640×400 -> 320×200` (centered in `320×240` with a 20-px top/bottom margin or HUD
-     bar). Preserves exact aspect proportions with zero horizontal blur.
-3. **Mixed-mode `427×480i` presentation (7 MHz 1024-tick mixer grid, preserves high detail):**
+   - `640×400 -> 320×200` centered inside `341×240` on VDC (with side margins and a
+     20-px top/bottom margin or HUD bar). Preserves exact aspect proportions with zero
+     horizontal blur. For KING/RAINBOW stills, target **`256` wide** (not `320`).
+3. **Mixed-mode `427×480i` presentation (2D only; 7 MHz 1024-tick mixer grid):**
    - **VDC-only `341×480i`:** in 7 MHz mode, VDCs natively reach **`341` pixels wide**
-     (`341×480i`), while **KING and RAINBOW remain `256×480i`** when Tetsu is interlaced.
+     (`341×480i`; center `320`-wide content inside `341`), while **KING and RAINBOW
+     remain `256` wide only** (`256×240` / `256×480i`).
    - **Mixed-mode `427×480i`:** in 7 MHz mode, the HuC6261 mixer runs on a **1024-tick
      grid**: a **VDC dot is 3 ticks** (341 dots) and a **KING/RAINBOW dot is 4 ticks**
      (256 dots). Because `lcm(3, 4) = 12`, leaving transparent pixels on the upper layer
      so the lower layer shows **through** gives **5 color transitions per 12 ticks**
-     (`~427` effective horizontal pixels/line).
+     (`~427` effective horizontal pixels/line). Practical for **2D games only**.
    - Paired with **480i interlaced fields** (each field draws its own 240 lines and its
      own half of each sprite), this preserves PC-98 `640×400` artwork far more faithfully
      than crushing `400` lines down to `240`.
@@ -59,8 +65,8 @@ mapping strategy upfront and put the scale constants in **one shared header**:
      (1 tick apart) and align with the confirmed **`+18` mixer-clock VDC/KING HSYNC
      phase** — see `pcfx-mixed-mode-graphics` Recipe E for exact rules and the combined
      VDC priority limitation.
-   - Also check `320×400` centered in `320×480i` when you prefer integer 2:1 horizontal
-     sampling without the mixed-grid composite.
+   - Also check `320×400` centered in `341×480i` on VDC when you prefer integer 2:1
+     horizontal sampling without the mixed-grid composite.
 4. **Coordinate invariant:** keep game physics and hitboxes in the **original logical
    coordinate space** (or fixed-point scaled equivalent) and convert only at sprite /
    camera submission time so gameplay feel never drifts.
