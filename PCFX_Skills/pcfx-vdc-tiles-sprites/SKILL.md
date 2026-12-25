@@ -257,10 +257,19 @@ registers. This is also the suitable path for a mode-7-style plane.
 
 ## 7. Sprite limits
 
-The VDC has per-scanline sprite and pixel limits (as on the PC Engine). Exceeding them
-drops sprites on that line. With two chips you have two budgets; splitting a busy scene
-across both chips is a legitimate technique when preserving the object matters more than
-perfect order. Check that the second chip's background will not obscure it.
+Each VDC has a **64-sprite / per-scanline sprite and pixel limit** (128 sprites total
+across both VDCs, as on the PC Engine). Exceeding the line limit drops sprites on that
+scanline — and hitting the 128-sprite ceiling drops pieces entirely.
+
+- **Prioritize gameplay-critical actors over decorative FX:** when wide captions, hulls,
+  or player sprites share scanlines with decorative foreground clouds/particles, omit or
+  demote the decorative sprites (or move them behind the main layer) so weapons/actors
+  never drop out.
+- **Split busy scenes across both chips** when preserving objects matters more than
+  perfect z-order, checking that the front chip's background will not obscure them.
+- **Compact SAT slot usage:** pack multi-tile objects tightly rather than wasting SAT
+  entries on empty/transparent tiles, and avoid heavy sprite flickering by sorting or
+  rotating overflow priorities intentionally.
 
 ## 8. Sprite-bank ownership, modal overlays, and subtitle palettes
 

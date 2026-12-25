@@ -117,6 +117,30 @@ benchmark, and the notes do not isolate KRAM writes as the cause of that gap. It
 reason to measure KRAM-output-heavy renderers on hardware rather than trust emulator
 frame rate alone.
 
+#### KING microprogram: space free CPU slots apart
+
+When the CPU must write to the **same KRAM bank** that the display is actively fetching,
+do not bunch the display's fetch slots at the start of the 8-slot bank group (e.g., slots
+`0..5` used, `6..7` free). In a mixed KING BG0+BG1 layout, six reads (BG0 ×4 + BG1 ×2)
+leave two free slots per 8-slot bank group; spacing them apart as slots **3 and 7**
+instead of **6 and 7** cut the measured emulator interval for writing into the active bank
+from one word every **32 clocks** to **16 clocks** (about twice as often):
+
+```c
+/* Each plane's reads stay in ascending order (HuC6272 manual 3.6.7 4)(A)),
+   with the two free slots spaced maximally apart (3 and 7). */
+static const u16 SLOTS[8] = {
+    KING_CODE_BG0_CG_0, KING_CODE_BG0_CG_1, KING_CODE_BG0_CG_2, KING_CODE_NOP,
+    KING_CODE_BG0_CG_3, KING_CODE_BG1_CG_0, KING_CODE_BG1_CG_1, KING_CODE_NOP
+};
+for (i = 0; i < 16; i++)
+    micro[i] = (i >> 3 == bank) ? SLOTS[i & 7] : KING_CODE_NOP;
+```
+
+Always keep each plane's reads in ascending order (`CG_0`, `CG_1`, `CG_2`, `CG_3`), per
+the HuC6272 manual §3.6.7 4)(A). This relies on the emulator's slot timing; verify on
+retail hardware as well.
+
 #### Writes while the display fetches (console lab, FE_game)
 
 The idle-bank figure above is the best case. A KRAM write waits while the BGs fetch
@@ -148,7 +172,52 @@ output traffic on hardware, and per-call overhead on 1000+ calls/frame move the 
 - A hot loop **larger than 1 KB evicts itself every iteration**. Shrinking doom-pcfx's
   Duff-device drawers from 16× to 8× so they fit was **+12.9% fps**. 4× measured identical
   to 8× — once it fits, fewer branches wins.
-- A hot loop that aliases its caller/callee cache indices evicts itself on every call.
+- **Preload the next cell's pointer before KRAM writes, and skip unchanged runs by byte.**
+  In a column/cell KRAM streamer, load `c[1]` inside the
+  same asm block as the 8 `ld.h` loads for the current cell so the next cell's address
+  is ready before KING drains, and drive each contiguous run with a tight
+  `do { ... } while (need & 1)` loop (no `going`/`have_pre` flags inside the run):
+
+  ```c
+  /* Load 8 words of cell s AND the next cell pointer c[1] before writing. */
+  static inline const u16 *king_eight_next(const u16 *s, const u16 *const *c) {
+      u32 a, b, d, e, f, g, h, i;
+      const u16 *next;
+      __asm__ volatile (
+          "ld.h 0[%9], %0\n\tld.h 12[%9], %1\n\tld.h 24[%9], %2\n\tld.h 36[%9], %3\n\t"
+          "ld.h 48[%9], %4\n\tld.h 60[%9], %5\n\tld.h 72[%9], %6\n\tld.h 84[%9], %7\n\t"
+          "ld.w 4[%10], %8\n\t"
+          "out.h %0, 0x604[r0]\n\tout.h %1, 0x604[r0]\n\tout.h %2, 0x604[r0]\n\tout.h %3, 0x604[r0]\n\t"
+          "out.h %4, 0x604[r0]\n\tout.h %5, 0x604[r0]\n\tout.h %6, 0x604[r0]\n\tout.h %7, 0x604[r0]"
+          : "=&r"(a), "=&r"(b), "=&r"(d), "=&r"(e), "=&r"(f), "=&r"(g), "=&r"(h), "=&r"(i), "=&r"(next)
+          : "r"(s), "r"(c) : "memory");
+      return next;
+  }
+  /* Size cells[] as VIEW_ROWS + 1 so c[1] is always safe to read. */
+  while (need) {
+      while (!(need & 0xFF)) { need >>= 8; c += 8; at += 64 * KROW; }
+      while (!(need & 1))    { need >>= 1; c++;    at += 8 * KROW; }
+      king_at(at);
+      s = *c;
+      do { s = king_eight_next(s + off, c); c++; need >>= 1; at += 8 * KROW; } while (need & 1);
+  }
+  ```
+
+  Pair this with a `want`-masked `column_cells()` that also skips 8 zero bits at a time
+  (`if (!(want & 0xFF)) { want >>= 8; bit <<= 8; i += 8; continue; }`), and early-return
+  when `wanted` or `rows` is zero.
+- **Split large multi-stage loops so each phase fits the 1 KB icache.**
+  In a multi-stage tile/sprite renderer (for example, a 5.5 KB scenery fill spending 39%
+  of its time waiting on instruction fetches), split planning and drawing into separate
+  loops so each loop owns the 1 KB cache. One loop calling the other took ~1.5× as long.
+- **Avoid discarding whole KING pictures on minor layout/scroll changes.**
+  Throwing away and redrawing entire KING pictures (~500 display lines) whenever a
+  scrolling band count or boundary shifted by a row causes visible frame-drop bursts;
+  keep and merge the unchanged rows instead.
+- **Batch `out.h` writes across independent chips.** When writing both VDC-A (`0x404`) and
+  VDC-B (`0x504`), alternating writes with 32-bit `ld.w` loads avoids stalling on each
+  chip back to back ([pcfx-vdc-tiles-sprites] §2).
+- **A hot loop that aliases its caller/callee cache indices** evicts itself on every call.
   doom-pcfx places hot routines at explicit linker offsets to control this.
 - **±3% layout noise floor**: ANY code change anywhere reshuffles icache conflicts and
   moves fps by up to ±3% (±2 ms/frame). **A predicted win under ~1 ms/frame is
@@ -262,6 +331,7 @@ refill also steals the open data page.
 | FE_game map: unchanged rows not uploaded (per-row Fletcher sums) | 31.6 → 18 fields a picture |
 | FE_game map: tactics BG1 in 256 colours (4 fetch slots) instead of 64K | 814 → 721 fields |
 | Cube template: frame clear kept as word stores, not a clang `memset` call | 3.3 → 2.0 fields a pair |
+| Mixed 2D KING+VDC game (all 10 stages, emulator): space KING microprogram free slots (3 & 7 vs 6 & 7), pointer preload + byte-skipping bitmask, split fill/sprite loops for 1 KB icache, exclude busy-wait loops from icache traces | 273 → **189 late steps** (of 170,901); **113.6 → 100.0** lines/step; steps >200 lines 9,171 → **2,732**; 59.91 → **59.94 fps** avg |
 
 ### Failed — do not retry without new information
 

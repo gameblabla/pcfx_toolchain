@@ -34,10 +34,18 @@ Fix the deliverable before choosing algorithms or writing code. Never let a late
 | Disc layout | Boot program + `APPEND` assets + CD-DA tracks | Boot image small; large assets behind `append` in `cdlink.txt` |
 
 **Roofline check first:** before promising 60 fps, estimate the theoretical floor for
-your chosen pixel fill / tile upload / KRAM write volume. If pixel filling alone exceeds
-one 16.6 ms field (or 2× for 30 fps), adjust the display architecture (e.g. move static
-layers to hardware planes, drop redundant full-screen redraws) **in the plan**, not
-after coding.
+your chosen pixel fill / tile upload / KRAM write volume. Remember every KRAM word is
+**16 bits** (do **not** confuse bytes with words!):
+
+| `256×240` KING plane | Bytes | **16-bit KRAM words** |
+|---|---|---|
+| 4bpp (16-color, 4 px/word) | 30,720 | **15,360** |
+| 8bpp (256-color, 2 px/word) | 61,440 | **30,720** |
+| 16bpp (64K YUV, 1 px/word) | 122,880 | **61,440** |
+
+If pixel filling alone exceeds one 16.6 ms field (or 2× for 30 fps), adjust the display
+architecture (e.g. move static layers to hardware planes, drop redundant full-screen
+redraws) **in the plan**, not after coding.
 
 ---
 
@@ -160,11 +168,18 @@ Never write every subsystem before the first boot. Gate each milestone in
    SFX playback), then CD-DA music (or ADPCM streaming ring if CD must stay active).
    Verify output with `pcfx-headless --wav`.
 7. **Save Persistence:** write -> cold reboot -> read back BackupRAM round-trip test.
+   If external FX-BMP is not present, fall back straight to internal BackupRAM slots
+   without dead-end prompts.
 8. **Measure & Optimize (Structural First):** profile with `pcfx-headless-prof`
    (`pcfx-v810-profiling`). Measure per-phase cost (logic, raster/blit, VDC/KING
    upload, audio, wait-vblank). Fix structural bottlenecks (redundant redraws,
-   unbatched I/O, catch-up spirals, I-cache thrash) before micro-optimizing. Do not
-   chase deltas inside the ±3% noise floor.
+   unbatched I/O, catch-up spirals, idle-time stalling, I-cache thrash) before
+   micro-optimizing. Do not chase deltas inside the ±3% noise floor.
+9. **Parity & Readback Gates (Ports):** run a deterministic logic-parity harness across
+   all stage scripts comparing ported logic against the reference build; read back KING
+   KRAM against expected maps after dirty-update optimizations; run build-time text-box
+   fit assertions; and explicitly list any paths not reached by self-play (e.g., player
+   damage/game-over text).
 
 ---
 

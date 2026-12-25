@@ -83,6 +83,8 @@ vendor/libpcfx/examples/**/lbas.h
 # the vexp index cache, and ad-hoc map exports.
 build/
 /findings/
+/results/
+/tools/drawing/atmosphere_paint
 .vexp/
 /map_test/
 

@@ -1,6 +1,6 @@
 # PC-FX skill bundle — index and router
 
-Thirty-nine knowledge modules for PC-FX homebrew. Each is a directory with a
+Forty-five knowledge modules (39 PC-FX modules + 6 general graphics/restoration modules under "Other"). Each is a directory with a
 `SKILL.md`; some ship runnable tools next to it.
 
 **How to use this file: find your symptom or task in §1, open only the modules it
@@ -44,6 +44,7 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | Code uses `eris_*` / `<eris/...>` / `-leris`, or was just moved to libpcfx | **pcfx-liberis-port** |
 | Link errors, bad CD image | **pcfx-bringup** |
 | Adding assets, loading at runtime, out of RAM | **pcfx-cd-assets** |
+| **Area transitions pause 1–2s on 2× CD, or disc read cuts/rewinds CD-DA** | **pcfx-cd-assets §3** (pack end-to-end, co-locate transition art, read-ahead, end fades early, audit mid-song reads) |
 | **Put a video (mp4/mkv) on a disc**, FMV intro/cutscene with sound, `Rainbow_Play` | **pcfx-rainbow §8** (`examples/rainbow-movie`: drop it in `input/`, `make`), then pcfx-audio §1b |
 | Mixed-mode discs, MODE1/2352 or MODE1/2048, disc going to a **pressing plant**, DDP, audio track 1, gaps; data found on a CD-R but not on a pressed disc | **pcfx-cd-assets §7–§8** (TOC-first lookup; `make master` / `make ddp`; `tools/disc/README.md`) |
 | Strict renderer: no newlib/libc, float, int64, software helpers, timer or IRQ handler | **pcfx-freestanding-runtime** |
@@ -58,11 +59,15 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | Software-3D renderer black/blank; transform or page-flip bugs | **pcfx-3d-pipeline §1 first** — it names both causes — then pcfx-king-framebuffer, pcfx-emulator-testing |
 | "Every piece works in isolation but the renderer draws nothing" | **pcfx-3d-pipeline §1b** (the MUL high word), then §1a (the CG-base units) |
 | 480i / interlaced 3D: edges comb or every line pair looks swapped; a field shows a half-old picture | **pcfx-3d-pipeline §3** (matched pairs, field order, screenshot at even frame counts), then **pcfx-3d-rasterizer §8.1–§8.3** |
+| **480i sky/background flicker or HUD text shimmer** | **pcfx-frame-timing §8** (matched field brightness, 2-line-high strokes, build-time text-box fit check) |
+| **Drops frames despite 200+ idle scanlines per frame** | **pcfx-frame-timing §7** (idle-time pipelining + dirty-only updates) |
 | Thin lines or a black top row on 3D pictures on a console only, clean in the emulator | **pcfx-3d-rasterizer §8.6** (KRAM address set while the beam reads the bank; writes on lines 20–21) |
 | Horizontal pixel pairs swapped or single-pixel span edges wrong | **pcfx-king-framebuffer §2** for the byte-lane contract, then **pcfx-3d-rasterizer §1** for the span writer |
 | Tiles, sprites, scrolling, sprite order | **pcfx-vdc-tiles-sprites** |
 | RAINBOW background/sky/FMV, scrolling RAINBOW layer, RAINBOW stream looks wrong (right-side glitch, washed out, too large), black RAINBOW player, a movie that holds pictures or stutters | **pcfx-rainbow** (start from its §0 templates; movies §8) |
 | Colours wrong, muddy, grey; matching a PC version's palette or baking art | **pcfx-yuv-palette** plus **pcfx-2d-picture** for indexed-image mapping; use **pcfx-color-verification** to check the output numerically. |
+| **Index 0 dark smoke/background transparent, or metallic greys tint olive/green** | **pcfx-yuv-palette** (remap index 0; snap neutral greys to `U4=V4=8`), then **pcfx-color-verification** |
+| **Foreground clouds/FX cut off gun barrel or wide ship/caption line** | **pcfx-vdc-tiles-sprites §7** (64/chip, 128 total, per-scanline limits; prioritize actors over decorative FX) |
 | Full-screen fade or title transition is slow, or startup shows garbage | **pcfx-palette-transitions** plus **pcfx-frame-timing** and **pcfx-king-framebuffer**; check display initialization and KRAM address units. |
 | Need to *prove* a colour is right, not just eyeball it; suspect a wrong colour-format assumption (RGB332/RGB555 instead of YUV) | **pcfx-color-verification** |
 | Two subsystems corrupting each other's memory | **pcfx-kram-layout** |
@@ -89,6 +94,7 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | Writing both VDCs (dual-VDC tiles/animation) is slow or stalls on each chip in turn | **pcfx-vdc-tiles-sprites §2** (`both_write`: alternate `0x404`/`0x504` `out.h` with 32-bit `ld.w`, and free-VRAM ring staging) |
 | A clear or copy loop is hot, or a profile shows `memset`/`memcpy` | **pcfx-v810-performance §5** (clang loop-idiom calls; libgamefx `memset` is bytewise) |
 | Hot code is spread over many functions; icache misses after every change | **pcfx-optimize-loop §5b** (a layout trained on fetch traces) |
+| **Retrained `icache.ld` fewer simulated misses, or `-Os` on hot game logic** | **pcfx-optimize-loop §5b** (never trust simulated misses alone; sum matching steps; `-Os` can be ~8% slower on hot logic) |
 | Writing or optimizing ordinary C for the V810 (LLVM clang); signedness, integer promotions, and generated code | **pcfx-v810-c**, then **pcfx-v810-profiling** and **pcfx-v810-performance** for measured performance work |
 | A `float` appears anywhere | **pcfx-fixed-point** |
 | Drawing pixels/spans at 8bpp or 16bpp is slow; choosing 8bpp vs 16bpp; uploading a RAM frame | **pcfx-fast-pixels**, then pcfx-3d-rasterizer |
@@ -106,6 +112,7 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | Need real working CD-DA/ADPCM/VDC/KING/microcode code, not only concepts | **pcfx-2d-code-examples** |
 | Running/screenshotting/measuring the program | **pcfx-emulator-testing** |
 | Need to see a screenshot, or need art from the user | **pcfx-vision-assets** |
+| **Restore/inpaint/touch up artwork or cut out sprites/banners** (general offline graphics) | **codex-drawing-playbook**, then **svg-patch-inpaint** / **procedural-atmosphere** / **pixel-warp-blend** / **sprite-cutout-compose** / **video-optical-restore** |
 
 ### Cross-cutting rules that catch most bugs
 
@@ -177,6 +184,19 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | `pcfx-fast-pixels` | 8bpp vs 16bpp by KRAM cost, byte order, span loop rules, magic division, memset trap, changed-row uploads | |
 | `pcfx-fixed-point` | 16.16 / 8.8, mul/div idioms, tables, conversion procedure | |
 | `pcfx-vision-assets` | looking at screenshots, asking the user for art | `describe_image.py` |
+
+### Other (general graphics & restoration — not PC-FX-specific)
+
+Reusable offline graphics, restoration, cutout, and video tools shipped under `tools/drawing/`:
+
+| Module | Covers | Ships |
+|---|---|---|
+| `codex-drawing-playbook` | orchestrator for iterative offline graphics restoration, defect detection, tracing, masking, and diff verification | `tools/drawing/img_inspect.py`, `sample_palette.py` |
+| `svg-patch-inpaint` | cel-shaded/anime region restoration via supersampled Inkscape SVG overlays and tight containment masks | `tools/drawing/svg_patch.py` |
+| `procedural-atmosphere` | multi-octave mist/steam/fog, rain streaks, and Telea inpainting with ink/warm-tone protection | `tools/drawing/atmosphere_paint.cpp` |
+| `pixel-warp-blend` | sub-pixel bilinear feature shifts, residual shifts, and ink-protected rectangular seam blending | `tools/drawing/region_shift.mjs`, `seam_blend.py` |
+| `sprite-cutout-compose` | chroma-key/polygon cutout extraction, outer halo/glow, and layered banner composition | `tools/drawing/cutout_compose.py` |
+| `video-optical-restore` | lossless `ffmpeg -c copy` trim, MD5/PCM verification, and BT.709 DIS optical-flow reference propagation | `tools/drawing/video_restore.py` |
 
 `AGENTS.md` holds the project conventions and applies to all of them.
 

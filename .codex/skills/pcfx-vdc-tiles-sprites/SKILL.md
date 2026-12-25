@@ -17,7 +17,7 @@ mixed by Tetsu.
 ## 1. Bring-up
 
 ```c
-vdc_init_5MHz(VDC0);         /* 256-wide; vdc_init_7MHz for 320 */
+vdc_init_5MHz(VDC0);         /* 256-wide; vdc_init_7MHz is 341-wide (not 320 — center 320-wide games) */
 vdc_init_5MHz(VDC1);
 vdc_set_satb_address(VDC0, 0x7000);   /* sprite attribute table in VRAM */
 
@@ -44,6 +44,50 @@ vdc_vram_write(VDC0, word);      /* address auto-increments */
 
 The increment step is set in the control register (`VDC_CR_IW_01/20/40/80`) — the `0x20`
 /`0x40`/`0x80` steps exist for writing column-wise. Raw registers: `vdc_setreg(chip, reg, val)`.
+
+### Alternating writes to both VDCs (dual-VDC streaming)
+
+When streaming tile patterns to **both** VDC-A (`0x404`) and VDC-B (`0x504`) in the same
+pass (for example, full-screen dual-VDC animation or tile updates), writing all of VDC-A
+and then all of VDC-B stalls on each chip's VRAM write slot in turn. Alternating
+`out.h` writes between `0x404` and `0x504` lets one VDC accept its word while the other
+VDC accepts its word too. Load pairs of 16-bit words with 32-bit `ld.w` and shift out the
+upper half with `shr 16` (generic dual-VDC `both_write` helper):
+
+```c
+/* n words (a multiple of 4) for each VDC, by turns: while one takes its word
+   the other one does, too. */
+static void both_write(const u16 *a, const u16 *b, u32 n) {
+    u32 w, x, y, z;
+    n >>= 2;
+    __asm__ volatile (
+        "1:\tld.w 0[%0], %3\n\tld.w 0[%1], %4\n\tld.w 4[%0], %5\n\tld.w 4[%1], %6\n\t"
+        "out.h %3, 0x404[r0]\n\tout.h %4, 0x504[r0]\n\t"
+        "shr 16, %3\n\tshr 16, %4\n\t"
+        "out.h %3, 0x404[r0]\n\tout.h %4, 0x504[r0]\n\t"
+        "movea 8, %0, %0\n\tmovea 8, %1, %1\n\t"
+        "out.h %5, 0x404[r0]\n\tout.h %6, 0x504[r0]\n\t"
+        "shr 16, %5\n\tshr 16, %6\n\t"
+        "out.h %5, 0x404[r0]\n\tout.h %6, 0x504[r0]\n\t"
+        "add -1, %2\n\tbne 1b"
+        : "+r"(a), "+r"(b), "+r"(n), "=&r"(w), "=&r"(x), "=&r"(y), "=&r"(z)
+        : : "memory");
+}
+```
+
+Ensure both VDCs' VRAM write addresses (`MAWR`) are already set and their `CR` increment
+matches (`VDC_CR_IW_01`). Measure in the emulator (`v810sim` / `pcfx-headless-prof`) and
+on retail hardware before assuming the exact gain for your display timing.
+
+### Staging dual-VDC animated cells through free VRAM
+
+If a dual-VDC still/cutscene state changes more cells than fit inside a single field's
+VRAM write budget, do **not** overwrite live tiles in place. Keep a free VRAM ring buffer,
+write the next state's changed cells into free tiles across one or more fields, and only
+update the BAT entries (`disp_vram(VDC0, at)` / `disp_vram(VDC1, at)`) on the field where
+the new cells are complete. (For a full-screen animated cutscene, buffer one field's
+new cells into free VRAM, flip that field's map, then reuse the freed cells for the
+other field.)
 
 ## 3. Tilemap (BAT) and scrolling
 
@@ -213,10 +257,19 @@ registers. This is also the suitable path for a mode-7-style plane.
 
 ## 7. Sprite limits
 
-The VDC has per-scanline sprite and pixel limits (as on the PC Engine). Exceeding them
-drops sprites on that line. With two chips you have two budgets; splitting a busy scene
-across both chips is a legitimate technique when preserving the object matters more than
-perfect order. Check that the second chip's background will not obscure it.
+Each VDC has a **64-sprite / per-scanline sprite and pixel limit** (128 sprites total
+across both VDCs, as on the PC Engine). Exceeding the line limit drops sprites on that
+scanline — and hitting the 128-sprite ceiling drops pieces entirely.
+
+- **Prioritize gameplay-critical actors over decorative FX:** when wide captions, hulls,
+  or player sprites share scanlines with decorative foreground clouds/particles, omit or
+  demote the decorative sprites (or move them behind the main layer) so weapons/actors
+  never drop out.
+- **Split busy scenes across both chips** when preserving objects matters more than
+  perfect z-order, checking that the front chip's background will not obscure them.
+- **Compact SAT slot usage:** pack multi-tile objects tightly rather than wasting SAT
+  entries on empty/transparent tiles, and avoid heavy sprite flickering by sorting or
+  rotating overflow priorities intentionally.
 
 ## 8. Sprite-bank ownership, modal overlays, and subtitle palettes
 

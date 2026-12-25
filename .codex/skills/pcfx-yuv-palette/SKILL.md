@@ -135,8 +135,18 @@ must be split, remapped, or left out.
 ## Index 0 is transparent
 
 Colour index 0 is transparent for compositing. Art that legitimately uses index 0 as a
-real colour must be remapped to another index at bake time, or it will show through. This
-bit doom-pcfx's WAD assets.
+real colour (including dark smoke, shadows, or solid black backgrounds in imported retro
+assets) must be remapped to another index at bake time, or it will show through as holes
+revealing the layer behind. This bit both `doom-pcfx`'s WAD assets and imported PC-98
+stage/sprite art.
+
+## Neutral greys tint olive/green under 4-bit U/V quantization
+
+Slightly warm or cool near-grey RGB values (for example, metallic ship hulls or stone)
+can land on a neighboring `U4`/`V4` cell that shifts them visibly **olive/green** after
+`Y8U4V4` conversion. When an imported palette entry is meant to be neutral grey
+(`max(R,G,B) - min(R,G,B)` small), snap it to exact neutral chroma (`U4 = 8, V4 = 8`)
+during offline conversion instead of letting the search pick an off-grey tint.
 
 ## When it is safe to write the palette
 

@@ -182,9 +182,17 @@ Build a single `tools/convert_all.py` (or `Makefile` target) driven by manifests
   updates.
 - **Forgetting `c4 * 17` palette expansion:** produces dark/muddy images that look like
   a YUV bug.
+- **Leaving source palette index `0` as a visible color (black/dark green/smoke):** PC-FX
+  treats index `0` as transparent during compositing, turning opaque backgrounds and FX
+  into holes showing layers behind. Remap index `0` offline (`pcfx-yuv-palette`).
+- **Narrow 1-line-high PC-98 fonts in 480i:** shimmer on interlaced output and read cramped
+  on PC-FX dot clocks. Redraw with 2-line-high strokes/bold outlines and assert at build
+  time that every dialogue/message fits its box (`pcfx-frame-timing §8`).
 - **Assuming every PC-98 archive/tile format has the same plane order:** always verify
   `B/R/G/E` vs `R/G/B/E` against a screenshot of a known colorful tile.
 - **Calling CD reads for SFX or mid-stage data while CD-DA plays:** rewinds the music.
+  Audit every stage script and pack/co-locate stage blobs for fast transitions
+  (`pcfx-cd-assets §3`).
 - **Hardcoding magic offsets from a single game inside shared skills/tools:** put
   format parsers inside the game repo's `tools/` directory.
 
@@ -193,3 +201,6 @@ Build a single `tools/convert_all.py` (or `Makefile` target) driven by manifests
 - `pcfx-project-planning` · `pcfx-mixed-mode-graphics` · `pcfx-chiptune-convert`
 - `pcfx-vdc-tiles-sprites` · `pcfx-king-framebuffer` · `pcfx-yuv-palette`
 - `pcfx-color-verification` · `pcfx-cd-assets` · `pcfx-frame-timing`
+- Other (non-PC-FX graphics restoration & authoring): `codex-drawing-playbook` ·
+  `svg-patch-inpaint` · `procedural-atmosphere` · `pixel-warp-blend` ·
+  `sprite-cutout-compose` · `video-optical-restore`

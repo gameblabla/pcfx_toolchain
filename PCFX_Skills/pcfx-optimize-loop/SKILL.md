@@ -172,9 +172,17 @@ layout — move it aside, retrain with it absent); **also remember to relink** (
 Makefile does not list `icache.ld` as a prerequisite, remove the `.elf` after retraining —
 a stale layout can leave many KB of dead padding); **bench a retrained layout against the
 committed one before keeping it** (two retrains can differ by ~1%; one came out 598 vs
-the old 591 and was rejected); place interrupt handlers that run on every line (a per-line
+the old 591 and was rejected); **do not trust simulated miss counts alone** — a layout
+with 23% fewer simulated misses can still run *equal or slightly slower* (up to ~0.5–0.8%
+slower) if training traces under-represented a heavy phase such as KING uploads. Always
+sum total work across **matching game steps** (not just medians) and ensure traces cover
+every heavy subsystem; place interrupt handlers that run on every line (a per-line
 floor IRQ) deliberately — their position against the renderer's passes moved FE_game's
 battle by up to 4% either way.
+
+**Note on `-Os` for game logic:** compiling hot game logic for size (`-Os`) can be
+measurably slower than `-O2` (measured ~8% slower in a ported action game). Restrict
+`-Os` to cold code only, and always A/B measure.
 
 **Comparing two builds' pictures field by field.** A disc read or load change of a
 different length shifts which display field the first game step starts on, making nearly

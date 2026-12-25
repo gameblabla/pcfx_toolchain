@@ -319,6 +319,34 @@ Use one of these instead:
 Always display a decimal point for sub-10-FPS content (`FPS:3.1`), and document whether the
 number is live or a profiled build value.
 
+## 7. Idle-time pipelining: dropping frames with 200+ idle lines
+
+A game can drop fields even when a profiler reports **200+ idle scanlines per frame**.
+The common cause is waiting idle until the field edge and then executing *all* drawing
+(KING writes, sprite SATB/VRAM uploads, HUD/text updates) inside one field, so any burst
+overflows the deadline.
+
+- **Prepare during idle time:** build sprite lists, dirty KING scenery buffers, and
+  HUD/text updates while waiting for the next field, then present/flip on the field edge.
+- **Dirty-only updates:** skip rewriting unchanged/empty scenery cells on map transitions,
+  fill hidden KING pages incrementally (one page at a time rather than discarding work),
+  and redraw only changed HUD digits/bar segments rather than repainting the whole bar on
+  every event.
+
+## 8. 480i interlaced flicker & text legibility
+
+- **Matched field brightness:** never display a different brightness on even vs odd fields
+  in steady state (for example, a fade routine alternating full-brightness and 25%-darker
+  backgrounds between fields). Steady-state pictures must use identical brightness on both
+  fields, or the background flickers continuously.
+- **Two-line-high horizontal strokes:** 1-line-high details (thin letters, outlines, HUD
+  bars) shimmer on an interlaced CRT/480i display. Draw text and HUD elements with strokes
+  at least **two lines high** (identical in both fields) and wider spacing/bold outlines
+  when porting narrow fonts from higher-resolution platforms.
+- **Build-time text-box fit check:** validate in the offline asset/build script that every
+  dialogue page and status message fits inside its box dimensions so truncated or
+  overflowing text fails the build instead of appearing mid-game.
+
 ## Related
 
 [pcfx-king-framebuffer] for the flip · [pcfx-yuv-palette] for palette timing ·
