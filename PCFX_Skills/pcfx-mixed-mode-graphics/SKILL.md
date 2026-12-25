@@ -86,8 +86,19 @@ These three rules catch most black-screen and wrong-order bugs:
    behind layers that use index-0 transparency, or explicitly program valid `min <= max`
    Y/U/V key bounds.
 
+### Recipe E: Wide `427×480i` Mixed-Mode High-Resolution Composite (7 MHz VDC + KING/RAINBOW)
+- **Dot clock:** set the VDC mode to **7 MHz** (which enables the wider **427-pixel**
+  horizontal span in mixed-mode interlaced `480i` output).
+- **Layering trick:** leave a transparent line of pixels on the upper VDC/foreground
+  layer so the viewer sees **through** to the underlying **KING** or **RAINBOW** plane.
+- **Why it works:** preserves tall PC-98 / high-res `640×400`-class artwork, HUDs, and
+  interlaced stills far better than squashing to `256×240` or `320×240`, while keeping
+  sprites/text cheap on the VDCs. Verify exact H-timing/blanking registers against
+  the Hudson manuals and retail hardware before shipping.
+
 Always keep the **dot clock** consistent between Tetsu and both VDCs (`5 MHz` = 256 px
-wide, `7 MHz` = 320 px wide). Mismatched dot clocks distort scaling or clip the edge.
+wide, `7 MHz` = 320 px / wide 427 px mixed-mode). Mismatched dot clocks distort scaling
+or clip the edge.
 
 ---
 

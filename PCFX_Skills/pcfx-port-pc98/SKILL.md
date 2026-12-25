@@ -20,7 +20,7 @@ tooling.
 | Subsystem | NEC PC-9801 (typical 16-color game) | NEC PC-FX target | Mapping decision |
 |---|---|---|---|
 | **CPU** | V30 / 80286 / 386 (16-bit segments, slow VRAM) | V810 (32-bit flat RISC, 21.477 MHz, 1 KB icache) | Rewrite hot loops in flat 32-bit C / fixed-point; no `float` in hot code |
-| **Resolution** | `640×400` (often 2×1 wide-pixel or 16-px tile grid) | `256×240` (5 MHz), `320×240` (7 MHz), or `480i` | Pick **one** canonical output contract (see §2) |
+| **Resolution** | `640×400` (often 2×1 wide-pixel or 16-px tile grid) | `256×240` (5 MHz), `320×240` (7 MHz), or mixed-mode **`427×480i`** (7 MHz VDC + KING/RAINBOW) | Pick **one** canonical output contract (see §2) |
 | **Graphics RAM** | 4 planar 1-bit layers (`B`, `R`, `G`, `E`) | VDC0/1 (4bpp tile/sprite) + KING BG (2/4/8bpp or YUV) | Decode planes offline into chunky or VDC 4bpp tile format |
 | **Palette** | 16 colors from 4096 (4-bit R, G, B each: `0..15`) | 512 entries of `Y8U4V4` in HuC6261 | Expand 4-bit channel `c -> c * 17`, then convert via `rgb_to_yuv.py` |
 | **Text / HUD** | Separate text VRAM (80×25 / 40×25 ANK/kanji) | Dedicated VDC tilemap layer | Keeps UI sharp & free of software redraws |
@@ -44,9 +44,14 @@ mapping strategy upfront and put the scale constants in **one shared header**:
 2. **2× horizontal / integer-or-filtered vertical downscale (best for full-screen stills & UI):**
    - `640×400 -> 320×200` (centered in `320×240` with a 20-px top/bottom margin or HUD
      bar). Preserves exact aspect proportions with zero horizontal blur.
-3. **480i interlaced presentation (best for VNs, detailed status/title art):**
-   - `640×400 -> 320×400` (centered in `320×480i` or paired with RAINBOW/VDC). Only use
-     if the game can afford paired fields or static frame buffers.
+3. **Mixed-mode `427×480i` presentation (7 MHz VDC + KING/RAINBOW, preserves high vertical detail):**
+   - Setting the VDC dot clock to **7 MHz** allows a wider mixed-mode **`427×480i`**
+     composite by placing a transparent line of pixels on the foreground layer so
+     the underlying KING/RAINBOW plane shows through (see `pcfx-mixed-mode-graphics`).
+   - Fits PC-98 `640×400` art and briefing/status screens much more faithfully than
+     crushing `400` lines down to `240`!
+   - Also check `320×400` centered in `320×480i` when you prefer integer 2:1 horizontal
+     sampling without the wider 427-px composite.
 4. **Coordinate invariant:** keep game physics and hitboxes in the **original logical
    coordinate space** (or fixed-point scaled equivalent) and convert only at sprite /
    camera submission time so gameplay feel never drifts.
