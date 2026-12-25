@@ -3,6 +3,20 @@
 Forty-five knowledge modules (39 PC-FX modules + 6 general graphics/restoration modules under "Other"). Each is a directory with a
 `SKILL.md`; some ship runnable tools next to it.
 
+> **Read the router first (do not truncate with `head -40`).** Open **only** the
+> skills named for your task **before** writing C code, build files, or disk
+> extractors:
+> - **PC-9801 / `.hdi` / `.fdi` port**: read `pcfx-port-pc98` first and run
+>   `python3 tools/pc98/pc98_bootstrap.py <game.hdi> <dest> --trace-x86` (auto-extracts
+>   `.hdi`/`.fdi`/`.hdm`, unpacks `LZ\x1A`/EXEPACK, scans/carves MIDI/PMD/S98/VGM, and
+>   writes `PC98_REPORT.md`). Also ships `tools/pc98/pc98_gfx_tool.py`,
+>   `tools/pc98/recomp/`, and `vendor/pc98hle_emu/`.
+> - **Multi-engine / 1024-tick / 480i / mixed mode**: read `pcfx-mixed-mode-graphics`
+>   and `pcfx-king-framebuffer` (note `king_set_bg_size(bg, h, w, subh, subw)` puts
+>   height **before** width, and KING/RAINBOW stay `256` wide while 7 MHz VDC is `341`
+>   wide).
+> - **Build / `APPEND` / `lbas.h` / CD image**: read `pcfx-bringup` and `pcfx-cd-assets`.
+
 **How to use this file: find your symptom or task in §1, open only the modules it
 names, and follow them literally.** They record what was measured on real hardware and
 override general intuition about the machine. Do not load all of them at once unless

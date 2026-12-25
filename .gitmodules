@@ -21,3 +21,6 @@
 [submodule "vendor/libgamefx"]
 	path = vendor/libgamefx
 	url = https://github.com/gameblabla/libgamefx.git
+[submodule "vendor/pc98hle_emu"]
+	path = vendor/pc98hle_emu
+	url = https://github.com/gameblabla/pc98hle_emu.git

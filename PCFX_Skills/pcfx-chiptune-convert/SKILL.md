@@ -38,10 +38,20 @@ Because formats like PMD/FMP/MML/VGM/S98/SPC/MOD need format-specific renderers,
 the pipeline strictly two-stage:
 
 ### Stage A: Render source chiptune -> lossless reference WAV
+For **PC-98 disk extracts** (`.hdi`/`.fdi`/`.hdm` or packed archives), first scan for
+music files and embedded **MIDI (`MThd`), S98, VGM, or PMD** headers using the
+bundled stdlib helper:
+```sh
+python3 tools/pc98/pc98_music_scan.py scan build/extracted --include-strings
+python3 tools/pc98/pc98_music_scan.py extract-midi archive.pak -o build/midi
+python3 tools/pc98/pc98_music_scan.py pmd-info track.m
+```
+
 Render with whatever accurate offline player is available on the host (e.g. `vgmplay`,
-`vgm2wav`, `pmdwin`, `fmp`, `fmplayer`, `openmpt`, `gme`, or `ffmpeg` for standard audio
-formats) at **44100 Hz (or 48000 Hz), 16-bit stereo PCM**, capturing at least **2 full
-loops** for BGM so loop boundaries can be chosen cleanly.
+`vgm2wav`, `pmdwin`, `fmp`, `fmplayer`, `fluidsynth`/`timidity` for MIDI, `openmpt`,
+`gme`, or `ffmpeg` for standard audio formats) at **44100 Hz (or 48000 Hz), 16-bit
+stereo PCM**, capturing at least **2 full loops** for BGM so loop boundaries can be
+chosen cleanly.
 
 Check whether external renderers are present:
 ```sh
