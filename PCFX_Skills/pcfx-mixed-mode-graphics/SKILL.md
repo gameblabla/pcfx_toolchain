@@ -86,19 +86,50 @@ These three rules catch most black-screen and wrong-order bugs:
    behind layers that use index-0 transparency, or explicitly program valid `min <= max`
    Y/U/V key bounds.
 
-### Recipe E: Wide `427×480i` Mixed-Mode High-Resolution Composite (7 MHz VDC + KING/RAINBOW)
-- **Dot clock:** set the VDC mode to **7 MHz** (which enables the wider **427-pixel**
-  horizontal span in mixed-mode interlaced `480i` output).
-- **Layering trick:** leave a transparent line of pixels on the upper VDC/foreground
-  layer so the viewer sees **through** to the underlying **KING** or **RAINBOW** plane.
-- **Why it works:** preserves tall PC-98 / high-res `640×400`-class artwork, HUDs, and
-  interlaced stills far better than squashing to `256×240` or `320×240`, while keeping
-  sprites/text cheap on the VDCs. Verify exact H-timing/blanking registers against
-  the Hudson manuals and retail hardware before shipping.
+### Recipe E: Wide `427×480i` Mixed-Mode High-Resolution Composite (1024-Tick Grid)
+How the **~427 effective horizontal pixels per line** actually work on the HuC6261 mixer
+(per `vendor/pcfxemu/docs/README_HUC6261_TIMING_V3.md` and `C6261.WRI §2.6–2.7`):
+
+- **The 1024-tick mixer grid:** in **7 MHz dot-clock mode**, the HuC6261 composes on a
+  **1024-clock (tick)** horizontal grid (21.477 MHz reference).
+  - **1 VDC dot = 3 mixer ticks** (~341 dots across the line).
+  - **1 KING dot = 4 mixer ticks** (256 dots across the line).
+- **Why ~427 pixels/line:** `lcm(3, 4) = 12` mixer ticks. Within each 12-tick group,
+  VDC dots step at `0, 3, 6, 9` and KING dots step at `0, 4, 8` — producing **5 distinct
+  color-transition intervals** per 12 ticks (`5/12 × 1024 ≈ 426.7` ≈ **427 effective
+  horizontal pixels/line**).
+- **How to unlock it:** place a **transparent pixel line/pattern** on the upper-priority
+  layer (VDC over KING, or KING over VDC) so the lower layer shows **through** between
+  the upper layer's dot edges. Combine with **480i interlaced fields** (each field carries
+  its own 240 lines + its own half of each sprite) for **`427×480i`** effective detail
+  on high-res `640×400` ports.
+- **Smooth mixed scrolling (4 sub-tick KING phases):** naively, a mixed VDC+KING picture
+  only stays aligned in `12`-tick steps (4 VDC dots / 3 KING dots). To scroll by
+  single VDC dots, store **4 pre-shifted KING phases** in KRAM (1 mixer tick apart,
+  `0..3`): when scrolling by `x` VDC dots, display phase `(3 * x) mod 4` at KING dot
+  `(3 * x - phase) / 4`. Put **even phases in KRAM bank A** (`microprogram slots 0..7`)
+  and **odd phases in bank B** (`slots 8..15`), moving the microprogram slots with the
+  phase so reads and writes stay in opposite banks. (Note: at odd KING positions, the
+  leftmost 4-tick KING dot can be stale and is normally hidden in TV overscan.)
+- **VDC/KING HSYNC phase:** `+18` mixer clocks (confirmed on real PC-FX hardware
+  2026-12-10; `vendor/pcfxemu/docs/README_HUC6261_TIMING_V3.md`). Account for this when
+  generating aligned dual-layer pixels offline!
+- **Hardware limitation — combined VDC priority:** Tetsu combines **both VDCs before
+  priority selection**, exposing only **one** `vdcbg` priority and **one** `vdcspr`
+  priority. You **cannot** sandwich a KING layer *between* VDC0 sprites and VDC1 sprites.
+- **KRAM bandwidth tradeoff:** a 256-color KING layer consumes more fetch slots than a
+  16-color (4bpp) layer, slowing CPU KRAM writes during active display
+  (`pcfx-v810-performance §2.1`). Keep `16-color` vs `256-color` measured against your
+  field budget.
+- **Hardware verification note:** `1024` is the mixer grid, **not** an independently
+  addressable framebuffer width. The `+18` HSYNC phase is silicon-confirmed; the
+  4-phase mixed scrolling and exact 7 MHz mode-3 half-dot shift polarity (assumed 1.5
+  mixer ticks in `pcfxemu`) are **emulator-verified only** and still need retail-hardware
+  capture before claiming final accuracy.
 
 Always keep the **dot clock** consistent between Tetsu and both VDCs (`5 MHz` = 256 px
-wide, `7 MHz` = 320 px / wide 427 px mixed-mode). Mismatched dot clocks distort scaling
-or clip the edge.
+wide, `7 MHz` = 320/341-dot grid, or `~427` effective mixed-mode). Mismatched dot clocks
+distort scaling or clip the edge.
 
 ---
 

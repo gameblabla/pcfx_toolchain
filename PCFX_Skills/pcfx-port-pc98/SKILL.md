@@ -44,14 +44,21 @@ mapping strategy upfront and put the scale constants in **one shared header**:
 2. **2× horizontal / integer-or-filtered vertical downscale (best for full-screen stills & UI):**
    - `640×400 -> 320×200` (centered in `320×240` with a 20-px top/bottom margin or HUD
      bar). Preserves exact aspect proportions with zero horizontal blur.
-3. **Mixed-mode `427×480i` presentation (7 MHz VDC + KING/RAINBOW, preserves high vertical detail):**
-   - Setting the VDC dot clock to **7 MHz** allows a wider mixed-mode **`427×480i`**
-     composite by placing a transparent line of pixels on the foreground layer so
-     the underlying KING/RAINBOW plane shows through (see `pcfx-mixed-mode-graphics`).
-   - Fits PC-98 `640×400` art and briefing/status screens much more faithfully than
-     crushing `400` lines down to `240`!
+3. **Mixed-mode `427×480i` presentation (7 MHz 1024-tick mixer grid, preserves high detail):**
+   - In **7 MHz dot-clock mode**, the HuC6261 mixer runs on a **1024-tick grid**: a
+     **VDC dot is 3 ticks** (~341 dots) and a **KING dot is 4 ticks** (256 dots).
+     Because `lcm(3, 4) = 12`, leaving transparent pixels on the upper layer so the
+     lower layer shows **through** gives **5 color transitions per 12 ticks**
+     (`~427` effective horizontal pixels/line).
+   - Paired with **480i interlaced fields** (each field draws its own 240 lines and its
+     own half of each sprite), this preserves PC-98 `640×400` artwork far more faithfully
+     than crushing `400` lines down to `240`.
+   - For smooth scrolling at 1-VDC-dot steps, store **4 pre-shifted KING phases**
+     (1 tick apart) and align with the confirmed **`+18` mixer-clock VDC/KING HSYNC
+     phase** — see `pcfx-mixed-mode-graphics` Recipe E for exact rules and the combined
+     VDC priority limitation.
    - Also check `320×400` centered in `320×480i` when you prefer integer 2:1 horizontal
-     sampling without the wider 427-px composite.
+     sampling without the mixed-grid composite.
 4. **Coordinate invariant:** keep game physics and hitboxes in the **original logical
    coordinate space** (or fixed-point scaled equivalent) and convert only at sprite /
    camera submission time so gameplay feel never drifts.
