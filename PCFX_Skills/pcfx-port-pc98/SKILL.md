@@ -263,6 +263,20 @@ Build a single `tools/convert_all.py` (or `Makefile` target) driven by manifests
   (`pcfx-cd-assets §3`).
 - **Spending turns hand-guessing `.hdi` FAT offsets:** read the Anex86 header and scan
   for a valid BPB (`fat[0] == media && fat[1] == 0xFF`) once (§3a).
+- **Accepting a partial archive decryption (`/` in extensions or bogus `0x01xxxxxx` offsets):**
+  if a byte-wise transform (`XOR` / `ROL8`) makes filenames *almost* readable but leaves
+  dots as slashes or offsets larger than the archive, immediately test **16-bit word
+  rotations (`ROL16`, `<H` and `>H`)** and cross-byte shifts. Never extract entries until
+  the header string is clean and `offset[i] + size[i] <= offset[i+1] <= file_size`.
+- **Spending 5+ turns blindly guessing an unknown compressor (LZSS/RLE):** run
+  `tools/pc98/pc98_probe.py` first. If the body isn't a known magic (`LZ\x1A`, EXEPACK),
+  either trace the game's `.EXE` loader routine (`disasm_16.py`) or park the asset as a
+  best-effort decode and reach a **bootable `make cd` vertical slice** first, then return.
+- **Operator-precedence bugs in quick probe scripts:** in Python, `+` binds tighter than
+  `&` (`c & 0x7f + 1` parses as `c & 0x80`). Always parenthesize `(c & 0x7f) + 1`, and
+  extract intermediate blobs into `work/unpacked/` rather than `/tmp/`.
+- **Bloating context with huge hex/ls dumps during long runs:** cap shell probe output
+  with `| head` or concise summaries so context stays lean and local decode stays fast.
 - **Swapping `king_set_bg_size` arguments or KRAM byte order:** signature is
   `king_set_bg_size(bg, height, width, sub_height, sub_width)` (height **before** width);
   for 8bpp KRAM, the left/even-x pixel is the **high** byte (`pcfx-king-framebuffer §2`).
