@@ -1,6 +1,6 @@
 # PC-FX skill bundle — index and router
 
-Thirty-five knowledge modules for PC-FX homebrew. Each is a directory with a
+Thirty-nine knowledge modules for PC-FX homebrew. Each is a directory with a
 `SKILL.md`; some ship runnable tools next to it.
 
 **How to use this file: find your symptom or task in §1, open only the modules it
@@ -35,6 +35,8 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | Situation | Read |
 |---|---|
 | New project from zero | **pcfx-bringup** |
+| **Plan a complete multi-module game or port from scratch** (budgets, layers, seams, milestones) | **pcfx-project-planning**, then **pcfx-bringup** |
+| **Port a PC-9801 game** (640×400, 4bpp planar, text VRAM, OPN/OPNA, HDI/FDI) | **pcfx-port-pc98**, then **pcfx-project-planning** |
 | New **3D** project from zero, or an asset and no code | **pcfx-3d-from-scratch**, then pcfx-bringup |
 | Not sure what to do next / stuck / about to report a result | **pcfx-self-improve** |
 | Won't boot / BIOS logo only / black screen / hang | **pcfx-bringup**, then pcfx-frame-timing §2 |
@@ -52,6 +54,7 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 |---|---|
 | Bitmap / software-rendered output | **pcfx-king-framebuffer** |
 | **Put a PNG/still picture onscreen**, or choose among 8bpp, 16-color, 64K/high-color, and 16M modes | **pcfx-2d-picture** first; it routes to KING BG0, VDC, RAINBOW, or the direct-YUV path and explains palette/index handling. |
+| **Combine multiple video engines** (KING + dual VDC + RAINBOW + Tetsu priorities/palette/blanking) | **pcfx-mixed-mode-graphics** |
 | Software-3D renderer black/blank; transform or page-flip bugs | **pcfx-3d-pipeline §1 first** — it names both causes — then pcfx-king-framebuffer, pcfx-emulator-testing |
 | "Every piece works in isolation but the renderer draws nothing" | **pcfx-3d-pipeline §1b** (the MUL high word), then §1a (the CG-base units) |
 | 480i / interlaced 3D: edges comb or every line pair looks swapped; a field shows a half-old picture | **pcfx-3d-pipeline §3** (matched pairs, field order, screenshot at even frame counts), then **pcfx-3d-rasterizer §8.1–§8.3** |
@@ -99,6 +102,7 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 |---|---|
 | Buttons, pad, mouse, scripted input | **pcfx-input** |
 | Sound effects, music, wrong pitch, garbage audio, streaming stereo ADPCM | **pcfx-audio** (§1b for rings/streams) |
+| **Convert chiptune / FM / PSG music** (PC-98 OPN/OPNA, VGM, MOD, WAV) to CD-DA / ADPCM / SFX bank | **pcfx-chiptune-convert**, then **pcfx-audio** |
 | Need real working CD-DA/ADPCM/VDC/KING/microcode code, not only concepts | **pcfx-2d-code-examples** |
 | Running/screenshotting/measuring the program | **pcfx-emulator-testing** |
 | Need to see a screenshot, or need art from the user | **pcfx-vision-assets** |
@@ -135,6 +139,10 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | Module | Covers | Ships |
 |---|---|---|
 | `pcfx-bringup` | toolchain, linker script, crt0, disc build, working template | `template/` |
+| `pcfx-project-planning` | planning a multi-module PC-FX game/port from scratch: output contract, budgets, layer/audio matrix, platform seams, vertical-slice milestones | |
+| `pcfx-port-pc98` | porting PC-9801 games (640×400, 4bpp planar gfx, 4-bit palette expansion, text VRAM, 16-bit code separation, HDI/FDI extraction) | |
+| `pcfx-mixed-mode-graphics` | combining KING + dual VDC + RAINBOW + HuC6261 Tetsu priorities, enable bits, chroma key, 512-entry palette map, KRAM/blanking rules | |
+| `pcfx-chiptune-convert` | converting retro chiptune/FM/PSG audio to CD-DA, KING ADPCM rings, or packed SFX banks | `tools/audio/chiptune_convert.py` |
 | `pcfx-3d-pipeline` | verified cube template in the FE_game shape (16bpp RAM frame, row-extent uploads, per-field KING IRQ; 240p 60 fps, 480i 30 matched pairs/s), the black-screen and `memset` traps, interlace, `make bench`, host oracle | `template/` |
 | `pcfx-3d-rasterizer` | where pixels go (RAM frame vs straight into KRAM), FE_game's field-aware 16bpp renderer (near-to-far mask, 480-row pair raster, setup passes, uploads, measured history), span kernels in C and V810 asm, DRAM-page clustering, clipping | |
 | `pcfx-3d-from-scratch` | output contract, renderer class, asset pipeline, frame chain, bring-up gates | |

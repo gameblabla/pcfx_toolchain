@@ -52,7 +52,7 @@ pass (for example, full-screen dual-VDC animation or tile updates), writing all 
 and then all of VDC-B stalls on each chip's VRAM write slot in turn. Alternating
 `out.h` writes between `0x404` and `0x504` lets one VDC accept its word while the other
 VDC accepts its word too. Load pairs of 16-bit words with 32-bit `ld.w` and shift out the
-upper half with `shr 16` (from Rusty's `src/still.c`, `both_write`):
+upper half with `shr 16` (generic dual-VDC `both_write` helper):
 
 ```c
 /* n words (a multiple of 4) for each VDC, by turns: while one takes its word
@@ -85,8 +85,8 @@ If a dual-VDC still/cutscene state changes more cells than fit inside a single f
 VRAM write budget, do **not** overwrite live tiles in place. Keep a free VRAM ring buffer,
 write the next state's changed cells into free tiles across one or more fields, and only
 update the BAT entries (`disp_vram(VDC0, at)` / `disp_vram(VDC1, at)`) on the field where
-the new cells are complete. (In Rusty's opening film, `still_film` buffers one field's
-new cells into free VRAM, flips that field's map, then reuses the freed cells for the
+the new cells are complete. (For a full-screen animated cutscene, buffer one field's
+new cells into free VRAM, flip that field's map, then reuse the freed cells for the
 other field.)
 
 ## 3. Tilemap (BAT) and scrolling

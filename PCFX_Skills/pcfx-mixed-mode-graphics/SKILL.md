@@ -1,0 +1,152 @@
+---
+name: pcfx-mixed-mode-graphics
+description: Architecture guide for combining PC-FX's multiple video engines in one frame — HuC6272 KING (BG0..3, bitmap, affine), dual HuC6270 VDCs (tiles, sprites, 256-col dual mode), HuC6271 RAINBOW (YUV/DCT stills & FMV), and HuC6261 Tetsu (unique priorities, enable bits, chroma key, shared 512-entry Y8U4V4 palette). Covers layer recipes, KRAM/VRAM partitioning, blanking-safe updates, and verification.
+---
+
+# Mixed-Mode Graphics on PC-FX
+
+The PC-FX shines when you **combine** its video engines instead of forcing one
+software framebuffer to draw everything. The HuC6261 (Tetsu) composites:
+
+- **VDC0** (HuC6270 #0): 64 KB VRAM, 16-color tilemap (BG) + 16-color sprites (SPR)
+- **VDC1** (HuC6270 #1): 64 KB VRAM, 16-color tilemap (BG) + 16-color sprites (SPR)
+- **KING** (HuC6272): up to 4 background planes (`BG0..BG3`: indexed 2/4/8bpp, direct
+  YUV 64K/16M, or BG0 affine rotation), all sharing **one** KRAM page
+- **RAINBOW** (HuC6271): YUV/DCT video stream fed via KING SCSI/CD DMA
+
+Read this skill before designing a screen that uses more than one engine.
+
+---
+
+## 1. Engine Capabilities & Tradeoffs
+
+| Engine | Best role | Resolution / format | Memory home | Per-frame cost |
+|---|---|---|---|---|
+| **VDC0 / VDC1 BG** | Crisp tilemaps, HUD, dialog, parallax | 8×8 4bpp tiles (16 cols/group) | 64 KB VRAM each | Very low (hardware scroll + dirty tiles) |
+| **VDC0 / VDC1 SPR** | Player, enemies, bullets, cursor, portraits | 4bpp sprites (16×16..32×64) | Shared in 64 KB VRAM | Very low (SATB DMA in vblank) |
+| **KING BG0..3** | Large bitmap, 256-col scenery, parallax, mode-7 floor | 2/4/8bpp indexed, 64K/16M YUV, affine | **One** KRAM page (262,144 words) | Medium–high if CPU redraws every frame |
+| **RAINBOW** | Full-screen anime/painted art, sky, FMV | YUV/DCT 16-line macroblock strips | Streamed via KING SCSI/CD DMA | Low CPU, consumes DMA & KRAM bandwidth |
+
+---
+
+## 2. Proven Mixed-Mode Recipes
+
+Pick the simplest recipe that meets your output contract:
+
+### Recipe A: Dual-VDC Action / Platformer / Shmup + KING Backdrop or Floor
+- **VDC0:** foreground playfield tiles + gameplay sprites.
+- **VDC1:** HUD/status bar, secondary parallax layer, or extra sprites/portraits.
+- **KING BG0:** rich 8bpp/256-col distant background (or affine ground plane; see
+  `pcfx-affine-floor`).
+- **Tip for dual-VDC streaming:** when writing tile updates to both VDC0 (`0x404`) and
+  VDC1 (`0x504`), interleave alternating `out.h` writes using 32-bit `ld.w` + `shr 16`
+  (`both_write` in `pcfx-vdc-tiles-sprites §2`). Stage animation frames in free VRAM
+  rings to avoid tearing.
+
+### Recipe B: Scrolling KING Scenery + VDC Sprites/HUD (High-Color 2D)
+- **KING BG0 (8bpp indexed, or 4bpp for tight KRAM):** detailed scrolling world art;
+  update **only newly exposed columns/rows** (dirty-column streaming, see
+  `pcfx-v810-performance`) instead of redrawing the whole screen.
+- **VDC0 SPR:** characters, projectiles, effects (zero overdraw into KRAM!).
+- **VDC0 BG (or VDC1 BG):** crisp status bar, dialog box, score/timer overlay.
+- **Why it works:** scenery gets 256 colors (or smooth multi-shade art), while sprites
+  and text stay 60 fps cheap and never corrupt the background buffer.
+
+### Recipe C: RAINBOW Still / Cutscene / Sky + KING/VDC Overlay
+- **RAINBOW:** rearmost layer (`priority = 0` or lowest unique priority). Decode at
+  least **one field before enabling** the plane (unfed HuC6271 shows garbage on
+  hardware). Re-arm every field (`KING REG.40..44`).
+- **KING BG0 (8bpp) or VDC0 BG:** middle/foreground layer with palette index `0`
+  transparent so RAINBOW shows through.
+- **VDC0/1 SPR & BG:** UI text, portraits, sprites on top.
+
+### Recipe D: Software 3D Viewport + Hardware HUD / Floor
+- **KING BG0:** 8bpp or 16bpp Y8U4V4 work frame uploaded by row extents (see
+  `pcfx-3d-pipeline`, `pcfx-3d-rasterizer`).
+- **VDC0/1:** HUD, gauges, reticle, dialog overlays drawn outside the software raster.
+- **Optional:** affine floor on a separate band/layer (`pcfx-affine-floor`).
+
+---
+
+## 3. HuC6261 (Tetsu) Priority & Mixing Rules
+
+These three rules catch most black-screen and wrong-order bugs:
+
+1. **Every enabled plane MUST have a unique priority (`0..7`).**
+   ```c
+   /* Arguments: vdcbg, vdcspr, bg0, bg1, bg2, bg3, rainbow */
+   tetsu_set_priorities(7, 6, 5, 4, 3, 2, 1);
+   ```
+   Do **not** assign the same priority number to two active planes.
+2. **Priority `0` is the BOTTOM of the stack — it does NOT hide a plane.**
+   To hide a layer, clear its **enable bit** in `tetsu_set_video_mode(...)` (and for
+   RAINBOW, also stop the decoder with `REG.40 = 0`).
+3. **Chroma-key trap:** `tetsu_init()` writes `R0A..R0C` with max `<` min, which
+   **disables** HuC6271 chroma keying so every RAINBOW pixel is opaque. Place RAINBOW
+   behind layers that use index-0 transparency, or explicitly program valid `min <= max`
+   Y/U/V key bounds.
+
+Always keep the **dot clock** consistent between Tetsu and both VDCs (`5 MHz` = 256 px
+wide, `7 MHz` = 320 px wide). Mismatched dot clocks distort scaling or clip the edge.
+
+---
+
+## 4. Partitioning the Shared 512-Entry Y8U4V4 Palette
+
+All indexed planes share **one** 512-entry HuC6261 palette (`0..511`). Direct-YUV modes
+(KING 64K / 16M, RAINBOW) bypass it. Assign non-overlapping slices in `src/palette_map.h`
+and guard with `_Static_assert`:
+
+Example layout (adjust to fit your project):
+
+```c
+/* palette_map.h — total must stay <= 512 */
+#define PAL_KING_BG0_BASE   0     /* 256 entries: 0..255   (8bpp scenery/bitmap) */
+#define PAL_VDC0_BG_BASE    256   /* 128 entries: 256..383 (8 groups of 16 cols) */
+#define PAL_VDC0_SPR_BASE   384   /* 128 entries: 384..511 (8 groups of 16 cols) */
+/* Or reserve 64 entries each for VDC0 BG/SPR + VDC1 BG/SPR when dual-VDC is active */
+_Static_assert(PAL_VDC0_SPR_BASE + 128 <= 512, "HuC6261 palette overflow");
+```
+
+Note: `tetsu_set_vdc_palette(bg_base, spr_base)` selects palette offsets in hardware
+units — verify the exact shift/unit against `vendor/libgamefx/src/tetsu.S` and
+`pcfx-2d-picture` before hardcoding offsets.
+
+---
+
+## 5. KRAM & Blanking-Safe Updates
+
+- **All KING BGs live on ONE KRAM page.** Route CD-DMA / ADPCM / RAINBOW onto the
+  other page whenever possible (`king_set_kram_pages(scsi, bg, rainbow, adpcm)`).
+- **Space KING microprogram free slots apart** (e.g. slots 3 & 7 instead of 6 & 7,
+  HuC6272 §3.6.7 4)(A)) when KRAM writes compete with display fetch — see
+  `pcfx-v810-performance §2.1`.
+- **Update immediate-effect registers only in blanking (raster `262`, `0..21`) or with
+  the microprogram stopped (`MPSW=0`):**
+  - `KING REG.10` (BG format): only while `MPSW=0`.
+  - `KING REG.0F` (KRAM page bits): only in blanking or `MPSW=0`.
+  - HuC6261 palette RAM writes: stage in RAM, flush during blanking to avoid visible
+    snow/noise bands on real hardware.
+- **Keep bulk KRAM/VDC writes interrupt-atomic** if any IRQ handler touches KING or
+  VDC address/select registers.
+- **Avoid full KING redraws for small window/band changes:** update only dirty columns
+  or rows, and skip empty words via bitmasks (`pcfx-v810-performance`).
+
+---
+
+## 6. Verification Checklist
+
+1. Toggle each plane's enable bit one at a time in a debug build to prove every layer
+   actually comes from the expected engine (and no plane is hidden under another).
+2. Confirm zero duplicate priorities in your `tetsu_set_priorities(...)` call.
+3. Verify palette entries numerically against screenshots (`pcfx-color-verification`).
+4. Check KRAM page collisions with `pcfx-headless-prof` (`PROFILE=1`, expect `0`
+   exact same-field collisions).
+5. Flag any mid-raster register writes, palette flushes, or RAINBOW arming as requiring
+   retail-hardware validation (`pcfx-emulator-testing §7`).
+
+## Related
+
+- `pcfx-vdc-tiles-sprites` · `pcfx-king-framebuffer` · `pcfx-2d-picture`
+- `pcfx-rainbow` · `pcfx-kram-layout` · `pcfx-yuv-palette`
+- `pcfx-color-verification` · `pcfx-palette-transitions` · `pcfx-v810-performance`

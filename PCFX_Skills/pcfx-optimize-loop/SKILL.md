@@ -162,7 +162,7 @@ that links through `scripts/pcfx-rules.mk`; read `tools/icache/README.md`):
    with cold functions (`icache.ld`; FE_game's `ld/layout_PROG.ld`).
 3. FE_game results: simulated misses −45…−54%; battle 895 → 824 fields, map 917 → 843,
    cutscene 882 → 816 for 48 pictures (8%).
-4. **Exclude busy-wait / vsync polling loops from fetch traces** (Rusty `host/busy.py`):
+4. **Exclude busy-wait / vsync polling loops from fetch traces**:
    otherwise idle polling dominates the trained weights. Excluding wait-loop fetches
    cut simulated misses by another ~5% and saved 1–4 lines per field measured.
 
@@ -170,7 +170,7 @@ Rules learned with it: **retrain after changing hot code** (a stale fragment sti
 but loses part of its gain; changed shared asm can even overflow through a stale
 layout — move it aside, retrain with it absent); **also remember to relink** (if your
 Makefile does not list `icache.ld` as a prerequisite, remove the `.elf` after retraining —
-in Rusty a stale layout left 14 KB of padding); **bench a retrained layout against the
+a stale layout can leave many KB of dead padding); **bench a retrained layout against the
 committed one before keeping it** (two retrains can differ by ~1%; one came out 598 vs
 the old 591 and was rejected); place interrupt handlers that run on every line (a per-line
 floor IRQ) deliberately — their position against the renderer's passes moved FE_game's

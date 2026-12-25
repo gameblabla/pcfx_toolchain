@@ -121,7 +121,7 @@ frame rate alone.
 
 When the CPU must write to the **same KRAM bank** that the display is actively fetching,
 do not bunch the display's fetch slots at the start of the 8-slot bank group (e.g., slots
-`0..5` used, `6..7` free). In Rusty's `disp.c` (`king_fetch`), six reads (BG0 ×4 + BG1 ×2)
+`0..5` used, `6..7` free). In a mixed KING BG0+BG1 layout, six reads (BG0 ×4 + BG1 ×2)
 leave two free slots per 8-slot bank group; spacing them apart as slots **3 and 7**
 instead of **6 and 7** cut the measured emulator interval for writing into the active bank
 from one word every **32 clocks** to **16 clocks** (about twice as often):
@@ -173,7 +173,7 @@ output traffic on hardware, and per-call overhead on 1000+ calls/frame move the 
   Duff-device drawers from 16× to 8× so they fit was **+12.9% fps**. 4× measured identical
   to 8× — once it fits, fewer branches wins.
 - **Preload the next cell's pointer before KRAM writes, and skip unchanged runs by byte.**
-  In Rusty's `scenery.c` (`king_column` / `king_eight_next`), load `c[1]` inside the
+  In a column/cell KRAM streamer, load `c[1]` inside the
   same asm block as the 8 `ld.h` loads for the current cell so the next cell's address
   is ready before KING drains, and drive each contiguous run with a tight
   `do { ... } while (need & 1)` loop (no `going`/`have_pre` flags inside the run):
@@ -207,14 +207,13 @@ output traffic on hardware, and per-call overhead on 1000+ calls/frame move the 
   (`if (!(want & 0xFF)) { want >>= 8; bit <<= 8; i += 8; continue; }`), and early-return
   when `wanted` or `rows` is zero.
 - **Split large multi-stage loops so each phase fits the 1 KB icache.**
-  In Rusty, `scenery_fill` (5.5 KB total, spending 39% of its time waiting on instruction
-  fetches) and `sprites` were split into separate loops (`plan_rows`, `plan_made`,
-  `fill_rows`; `jobs`, `sprites_between`) so each loop owns the 1 KB cache. One loop
-  calling the other took ~1.5× as long.
+  In a multi-stage tile/sprite renderer (for example, a 5.5 KB scenery fill spending 39%
+  of its time waiting on instruction fetches), split planning and drawing into separate
+  loops so each loop owns the 1 KB cache. One loop calling the other took ~1.5× as long.
 - **Avoid discarding whole KING pictures on minor layout/scroll changes.**
-  In Rusty stage 7, `windows_new()` and `bands_rows()` threw away and redrew entire
-  KING pictures (~500 display lines) whenever a scrolling band count or boundary shifted
-  by a row; keeping and merging the unchanged rows eliminated those frame-drop bursts.
+  Throwing away and redrawing entire KING pictures (~500 display lines) whenever a
+  scrolling band count or boundary shifted by a row causes visible frame-drop bursts;
+  keep and merge the unchanged rows instead.
 - **Batch `out.h` writes across independent chips.** When writing both VDC-A (`0x404`) and
   VDC-B (`0x504`), alternating writes with 32-bit `ld.w` loads avoids stalling on each
   chip back to back ([pcfx-vdc-tiles-sprites] §2).
@@ -332,7 +331,7 @@ refill also steals the open data page.
 | FE_game map: unchanged rows not uploaded (per-row Fletcher sums) | 31.6 → 18 fields a picture |
 | FE_game map: tactics BG1 in 256 colours (4 fetch slots) instead of 64K | 814 → 721 fields |
 | Cube template: frame clear kept as word stores, not a clang `memset` call | 3.3 → 2.0 fields a pair |
-| Rusty (2D mixed KING+VDC, all 10 stages, emulator): space KING microprogram free slots (3 & 7 vs 6 & 7), `king_eight_next` pointer preload + byte-skipping bitmask, split `scenery_fill`/`sprites` loops for 1 KB icache, exclude busy-wait loops from `icache.sh` traces | 273 → **189 late steps** (of 170,901); **113.6 → 100.0** lines/step; steps >200 lines 9,171 → **2,732**; 59.91 → **59.94 fps** avg |
+| Mixed 2D KING+VDC game (all 10 stages, emulator): space KING microprogram free slots (3 & 7 vs 6 & 7), pointer preload + byte-skipping bitmask, split fill/sprite loops for 1 KB icache, exclude busy-wait loops from icache traces | 273 → **189 late steps** (of 170,901); **113.6 → 100.0** lines/step; steps >200 lines 9,171 → **2,732**; 59.91 → **59.94 fps** avg |
 
 ### Failed — do not retry without new information
 
