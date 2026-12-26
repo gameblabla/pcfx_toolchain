@@ -59,6 +59,19 @@ means every effect plays at the wrong pitch. If pitch sounds off, confirm the ra
 against `vendor/pcfxemu/mednafen/pcfx/king.c` rather than trusting a constant, and check with
 `pcfx-headless --wav out.wav` against the source sample.
 
+**What a console does with it** (measured 2026-12-26, `vendor/pcfxemu/docs/HUC6230_ADPCM_MEASURED.md`;
+use a pcfxemu with that model, older ones play all of this clean):
+
+- **Reset BOTH decoders (`0x30`) before a sound whenever the other channel is silent.** One
+  count for both channels says which of a word's four codes comes next. A change of rate puts it
+  out of step and a reset of one channel does not mend it: every word is then played in the
+  wrong order, muffled and hoarse. Never change the rate while a channel plays.
+- **With interpolation the level arrives at all of a code's change** at every rate. Encoders that
+  add `delta >> rate` 2^rate times (ours until then) drift at rates 1..3.
+- The D/A converter has 10 bits; behind it is a low-pass: -0.5 dB at 7 kHz, -2.8 at 10, -12 at 15.
+  Highs can be raised beforehand to make up for it and for the interpolation (at 15.7 kHz: Rusty's
+  `port/pcfx/host/mkscene.py`, `console()`).
+
 **KRAM budget.** The sample bank shares the page with your framebuffer and RAINBOW —
 this is a real constraint, not a theoretical one (doom-pcfx had ~1389 words of margin).
 Add a `_Static_assert` on the bank size. See [pcfx-kram-layout].
@@ -87,7 +100,8 @@ reads video; the shape (XenoSaga `movie.c`, emulator-verified, not yet on a cons
   with `--land`, ~2.1 dB higher SNR at rate code 0 and ~9.9 dB at rate code 1 than greedy;
   ends cleanly in reset state `(0, 0)` for seamless movie chaining). Greedy encoder:
   `tools/rainbow/king_adpcm_enc.c` (`toolchain/bin/king-adpcm-enc RATE [--normalize]
-  < mono.s16le > out`, byte-identical to FE_game's `adpcm_enc`).
+  < mono.s16le > out`, at rate 0 byte-identical to FE_game's `adpcm_enc`, whose
+  rates 1..3 drift on a console).
 - Note: in Time Gal's `examples/rainbow-movie/src/rainbow_player.c`, the ADPCM rings live at
   KRAM page 1 words `0x30000` (left) and `0x38000` (right), 32K words each.
 - Check stereo with `pcfx-headless --wav`: an FFT of each channel against the source (the

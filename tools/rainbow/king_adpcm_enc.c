@@ -9,10 +9,14 @@
  * Output: 16-bit little-endian words, four 4-bit codes each, the first
  *         sample in bits 0..3 (the order the KING ADPCM reads KRAM).
  *
- * The coding model is pcfxemu's KING ADPCM decoder (the same one as
- * FE_game's pcfx/tools/adpcm_enc.c and the XenoSaga movie converter): a
- * 49-entry step table, the index moved by -1 / +2 / +4 / +6 / +8, the
- * predictor clamped to the decoder's 15-bit range. For every sample the
+ * The coding model is the decoder as measured on a console (pcfxemu's
+ * docs/HUC6230_ADPCM_MEASURED.md): a 49-entry step table, the index moved
+ * by -1 / +2 / +4 / +6 / +8, the predictor clamped to the decoder's 15-bit
+ * range. The level arrives at all of a code's change at every rate code.
+ * (Until 2026-12-26 this tool, like older emulators and FE_game's
+ * pcfx/tools/adpcm_enc.c, added delta >> RATE_CODE 2^RATE_CODE times: at
+ * rate codes 1..3 that loses the low bits, and what a console plays drifted
+ * away from what was meant. Rate code 0 is as it was.) For every sample the
  * encoder tries all 16 codes and keeps the one whose decoded value lands
  * closest to the target (a greedy closed-loop search: the decoder state it
  * tracks is exactly the hardware's, so the streams never drift apart).
@@ -182,21 +186,17 @@ int main(int argc, char **argv)
 
         for (code = 0; code < 16; code++)
         {
-            /* At rate codes 1..3 the decoder applies a smaller step 2, 4 or
-               8 times per sample; model exactly that. */
-            int delta = (STEP_TABLE[step_index] * ((code & 7) + 1)) >> rate_code;
-            int candidate = predictor;
-            int repeat;
+            /* At rate codes 1..3 the decoder gets there in 2, 4 or 8 parts,
+               which add up to the whole. */
+            int delta = STEP_TABLE[step_index] * ((code & 7) + 1);
+            int candidate;
             long error;
 
             if (code & 8)
             {
                 delta = -delta;
             }
-            for (repeat = 0; repeat < (1 << rate_code); repeat++)
-            {
-                candidate = clamp_int(candidate + delta, PREDICTOR_MIN, PREDICTOR_MAX);
-            }
+            candidate = clamp_int(predictor + delta, PREDICTOR_MIN, PREDICTOR_MAX);
 
             error = (long)(target - candidate) * (long)(target - candidate);
             if (best_error < 0 || error < best_error)

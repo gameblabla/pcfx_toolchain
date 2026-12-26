@@ -35,6 +35,7 @@ ADPCM_RATES = {
     0: 31469,
     1: 15734,
 }
+BEAM_RATE = 31469  # king-adpcm-beam hears every output sample, whatever the rate code
 KRAM_PAGE_WORDS = 0x40000  # 262,144 16-bit words per page in 4-Mbit mode
 
 
@@ -254,20 +255,33 @@ def encode_s16le_to_adpcm(
     out_path: Path,
     rate: int,
 ) -> None:
+    """The beam encoder's input is at BEAM_RATE (encoder_input_rate), a multiple of
+    4 << rate samples long, and must end in silence for --land."""
     if kind == "greedy":
         with s16_path.open("rb") as fin, out_path.open("wb") as fout:
             subprocess.run([str(exe), str(rate)], stdin=fin, stdout=fout, check=True)
     else:
-        # king_adpcm_beam reads stdin/stdout; support --land if available
-        with s16_path.open("rb") as fin, out_path.open("wb") as fout:
-            subprocess.run([str(exe), str(rate), "--land"], stdin=fin, stdout=fout, check=True)
+        raw = s16_path.read_bytes()
+        pcm = list(struct.unpack(f"<{len(raw) // 2}h", raw))
+        fade = min(len(pcm), 160)
+        for i in range(fade):  # 5 ms, so that the decoder can end where a reset leaves it
+            pcm[len(pcm) - fade + i] = int(pcm[len(pcm) - fade + i] * (fade - 1 - i) / fade)
+        pcm += [0] * (128 << rate)
+        pcm += [0] * (-len(pcm) % (4 << rate))
+        with out_path.open("wb") as fout:
+            subprocess.run([str(exe), str(rate), "--land"], input=struct.pack(f"<{len(pcm)}h", *pcm), stdout=fout, check=True)
+
+
+def encoder_input_rate(kind: str | None, rate: int) -> int:
+    return BEAM_RATE if kind == "beam" else ADPCM_RATES[rate]
 
 
 def cmd_to_adpcm(args: argparse.Namespace) -> int:
     src = Path(args.input)
     prefix = Path(args.output_prefix)
     prefix.parent.mkdir(parents=True, exist_ok=True)
-    target_sr = ADPCM_RATES[args.rate]
+    kind, exe = find_adpcm_encoder(args.encoder)
+    target_sr = encoder_input_rate(kind, args.rate)
     ch = 1 if args.mono else 2
 
     with tempfile.TemporaryDirectory() as td:
@@ -294,7 +308,6 @@ def cmd_to_adpcm(args: argparse.Namespace) -> int:
         raw_path.write_bytes(struct.pack(f"<{len(ch_samples)}h", *ch_samples))
         raw_paths.append((tag, raw_path))
 
-    kind, exe = find_adpcm_encoder(args.encoder)
     total_words = 0
     for tag, raw_path in raw_paths:
         if exe is not None:
@@ -345,7 +358,7 @@ def cmd_to_sfx_bank(args: argparse.Namespace) -> int:
         for idx, inp in enumerate(args.inputs):
             src = Path(inp)
             tmp_wav = Path(td) / f"sfx_{idx}.wav"
-            run_ffmpeg_to_wav(src, tmp_wav, sample_rate=target_sr, channels=1, dc_remove=True)
+            run_ffmpeg_to_wav(src, tmp_wav, sample_rate=encoder_input_rate(kind, args.rate), channels=1, dc_remove=True)
             _, _, samples = read_wav_s16(tmp_wav)
             if args.normalize is not None:
                 samples = normalize_samples(samples, args.normalize)

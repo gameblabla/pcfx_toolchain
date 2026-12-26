@@ -88,6 +88,9 @@ Notes:
   on PC-FX; see `pcfx-audio §1b`).
 - `--rate 1` resamples to `15734` Hz (half bandwidth, half KRAM — good for SFX or tight
   KRAM budgets).
+- The beam encoder is fed at `31469` Hz at either rate (it scores every output sample); the
+  script does that, fades the last 5 ms and adds silence so that `--land` finds its way to zero.
+- How a console plays ADPCM (reset both channels, low-pass, 10 bits): `pcfx-audio §1`.
 - Prefer `king_adpcm_beam` (`tools/rainbow/king_adpcm_beam.c`, ~2.1 dB better SNR at
   rate 0 and ~9.9 dB better at rate 1 than greedy `king_adpcm_enc.c`). If the encoder
   binary is not built yet, the script still emits the resampled `.s16le` files and prints

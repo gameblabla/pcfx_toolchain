@@ -7,7 +7,8 @@
  *
  * Output: 16-bit little-endian words, four 4-bit codes each, the first
  * sample in bits 0..3 (the order the KING ADPCM reads KRAM). The decoder
- * model is pcfxemu's (soundbox.c): a 49-entry step table, the index moved by
+ * model is the console's as measured (pcfxemu's soundbox.c and
+ * docs/HUC6230_ADPCM_MEASURED.md): a 49-entry step table, the index moved by
  * -1 / +2 / +4 / +6 / +8, the predictor clamped to its 15-bit range; the
  * input is halved into that range.
  *
@@ -19,9 +20,11 @@
  * but leaves the step size where the sound goes next is found this way.
  *
  * Input is always 31468.5 Hz (525 samples a field), whatever the rate code:
- * at rate code r the KING moves the predictor by delta >> r on each of the
- * 2^r output samples a code lasts (pcfxemu soundbox.c, linear interpolation
- * on), and every one of those output samples is scored against the source.
+ * at rate code r a code lasts 2^r output samples, over which the level goes
+ * to its value in equal parts and arrives at all of it (linear interpolation
+ * on; delta >> r added 2^r times, as this tool had it until 2026-12-26, loses
+ * the low bits and drifts). Every one of those output samples is scored
+ * against the source.
  * The input length must be a multiple of 4 << r samples.
  *
  * --land codes the last LAND_SAMPLES codes so the decoder ends with
@@ -77,17 +80,16 @@ static int clamp_int(int value, int low, int high)
 /* The decoder after one code: the output samples it plays into out[]. */
 static void step(int *predictor, int *index, int code, int *out)
 {
-    int delta = (STEP_TABLE[*index] * ((code & 7) + 1)) >> rate_code;
-    int p = *predictor;
+    const int size = STEP_TABLE[*index] * ((code & 7) + 1);
+    const int from = *predictor;
+    int p = from;
     int r;
 
-    if (code & 8)
-    {
-        delta = -delta;
-    }
     for (r = 0; r < (1 << rate_code); r++)
     {
-        p = clamp_int(p + delta, PREDICTOR_MIN, PREDICTOR_MAX);
+        const int part = (size * (r + 1)) >> rate_code;
+
+        p = clamp_int(code & 8 ? from - part : from + part, PREDICTOR_MIN, PREDICTOR_MAX);
         if (out)
         {
             out[r] = p;
