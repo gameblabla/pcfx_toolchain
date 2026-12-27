@@ -124,6 +124,22 @@ static int save_read_device(int ext, void *blob, u32 cap, u32 *got_out)
 - **Do not keep `filesys_*` calls in hot gameplay loops** or while timing-sensitive
   audio/display work expects uninterrupted frame pacing.
 
+### Moving a save from an older path
+
+A build that once wrote `/SRAM/GAME.SAV` and now writes `/SRAM/MYGAME/GAME.SAV` must get all of these right
+(worked example: `FE_game/pcfx/src/pfx_save.c`, `move_old` and `store_file`):
+
+- **Look at the old file whenever the new one is not valid** (missing, empty, short, bad checksum), not only on
+  `FILESYS_ERR_NOT_FOUND`. A failed write leaves an empty file, which would hide the old save for good. A new file
+  with only settings in it must not hide games in the old one either.
+- **The move needs room for a second copy and one more block for the directory.** `filesys_mkdir` can succeed and the
+  write after it fail. Then remove what was left at the new path, and go on loading from *and saving to* the old file.
+- **Remove a broken new file before writing.** Writing over a 0-byte entry that has no cluster reported success and
+  lost the data (seen with the BIOS in `pcfx-headless`).
+- **Read the new file back and compare before `filesys_remove(old)`.**
+- Any "is there room / is there a save" check must count the old file too.
+- Test with old-layout `.srm` files: plain, no free block, room for the file but not the directory, an empty new file.
+
 ## 4. PC-FX Backup Memory FAT format (for inspection & tools)
 
 Full spec:
