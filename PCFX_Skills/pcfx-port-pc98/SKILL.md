@@ -246,7 +246,8 @@ Build a single `tools/convert_all.py` (or `Makefile` target) driven by manifests
    math and deterministic frame-indexed test inputs.
 6. **Audio:** pack SFX into one resident KRAM ADPCM bank; add BGM as CD-DA (or ADPCM
    ring if streaming data during gameplay).
-7. **Cutscenes / boss / ending / save:** wire remaining scenes and BackupRAM save.
+7. **Cutscenes / boss / ending / save:** wire remaining scenes and BackupRAM save
+   (`pcfx-backup-saves`: store inside `/SRAM/<GAME>/` or `/CARD/<GAME>/`, never in root).
 
 ---
 

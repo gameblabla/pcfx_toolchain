@@ -1,6 +1,6 @@
 # PC-FX skill bundle — index and router
 
-Forty-five knowledge modules (39 PC-FX modules + 6 general graphics/restoration modules under "Other"). Each is a directory with a
+Forty-six knowledge modules (40 PC-FX modules + 6 general graphics/restoration modules under "Other"). Each is a directory with a
 `SKILL.md`; some ship runnable tools next to it.
 
 > **Read the router first (do not truncate with `head -40`).** Open **only** the
@@ -121,6 +121,7 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | Situation | Read |
 |---|---|
 | Buttons, pad, mouse, scripted input | **pcfx-input** |
+| **Save games / BackupRAM (`/SRAM`) / FX-BMP (`/CARD`)** | **pcfx-backup-saves** (always create a game directory in root, never write files into root) |
 | Sound effects, music, wrong pitch, garbage audio, streaming stereo ADPCM | **pcfx-audio** (§1b for rings/streams) |
 | **Convert chiptune / FM / PSG music** (PC-98 OPN/OPNA, VGM, MOD, WAV) to CD-DA / ADPCM / SFX bank | **pcfx-chiptune-convert**, then **pcfx-audio** |
 | Need real working CD-DA/ADPCM/VDC/KING/microcode code, not only concepts | **pcfx-2d-code-examples** |
@@ -178,6 +179,7 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | `pcfx-color-verification` | numeric proof of on-screen colour vs. intended palette word; names wrong-colour-format bugs (RGB332/RGB555/RGB444 vs. real YUV) | `check_palette_reference.py` |
 | `pcfx-frame-timing` | raster double-read bug, vblank window, 60/N, timer IRQ | |
 | `pcfx-input` | FX-Pad and mouse, button masks, edge detection, scripting | |
+| `pcfx-backup-saves` | BackupRAM (`/SRAM`) and FX-BMP (`/CARD`) saves via `<pcfx/filesys.h>`: mandatory per-game root directory, PC-FX FAT entry format, save/load template, `.srm` verification | |
 | `pcfx-audio` | KING ADPCM, streaming stereo ADPCM rings, PSG, CD-DA, KRAM contention | `tools/rainbow/king_adpcm_beam.c`, `king_adpcm_enc.c` |
 | `pcfx-2d-code-examples` | Copy-pasteable CD-DA/ADPCM, VDC 16-colour and 256-colour dual-VDC, KING scrolling, and microcode examples from working projects | |
 | `pcfx-rainbow` | HuC6271 RAINBOW video: templates, stream format, still-image, PCFV and RMV2 movie authoring, the 256×448/480i Mode 2 Form 2 movie player (`Rainbow_Play`/`Rainbow_Service`), per-field re-arm, scrolling, layer mix, emulator gates | `tools/rainbow/`, `examples/rainbow-still/`, `examples/rainbow-movie/` |
