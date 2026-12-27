@@ -5,6 +5,8 @@
 #include "screen.h"
 
 #define SAVE_MAGIC 0x46584353u /* "SCXF" */
+#define SAVE_DIR   FILESYS_PATH_INTERNAL "/STARSAVE"
+#define SAVE_FILE  FILESYS_PATH_INTERNAL "/STARSAVE/STAR.SAV"
 
 typedef struct {
     u32 magic;
@@ -27,7 +29,7 @@ static int load_save(void)
     u32 got = 0;
     int rc = filesys_init(fs_heap, sizeof fs_heap);
     if (rc < 0) return rc;
-    rc = filesys_load_file("/SRAM/STAR.SAV", &save, sizeof save, &got);
+    rc = filesys_load_file(SAVE_FILE, &save, sizeof save, &got);
     if (rc < 0) return rc;
     if (got != sizeof save || save.magic != SAVE_MAGIC || save.checksum != checksum(&save))
         return -1;
@@ -40,10 +42,12 @@ static int save_game(void)
     SaveData save;
     int rc = filesys_init(fs_heap, sizeof fs_heap);
     if (rc < 0) return rc;
+    rc = filesys_mkdir(SAVE_DIR);
+    if (rc < 0 && rc != FILESYS_ERR_ALREADY_EXISTS) return rc;
     save.magic = SAVE_MAGIC;
     save.score = score;
     save.checksum = checksum(&save);
-    return filesys_save_file("/SRAM/STAR.SAV", &save, sizeof save);
+    return filesys_save_file(SAVE_FILE, &save, sizeof save);
 }
 
 static void draw_score(u32 base)
