@@ -63,15 +63,16 @@ the scale constants in **one shared header**:
    - **Mixed-mode `427×480i`:** in 7 MHz mode, the HuC6261 mixer runs on a **1024-tick
      grid**: a **VDC dot is 3 ticks** (341 dots) and a **KING/RAINBOW dot is 4 ticks**
      (256 dots). Because `lcm(3, 4) = 12`, leaving transparent pixels on the upper layer
-     so the lower layer shows **through** gives **5 color transitions per 12 ticks**
-     (`~427` effective horizontal pixels/line). Practical for **2D games only**.
+     so the lower layer shows **through** lets the color change at **6 uneven places per 12 ticks**
+     (`0 3 4 6 8 9`; "427" is just the mode's name). Practical for **2D games only**.
    - Paired with **480i interlaced fields** (each field draws its own 240 lines and its
      own half of each sprite), this preserves PC-98 `640×400` artwork far more faithfully
      than crushing `400` lines down to `240`.
-   - For smooth scrolling at 1-VDC-dot steps, store **4 pre-shifted KING phases**
-     (1 tick apart) and align with the confirmed **`+18` mixer-clock VDC/KING HSYNC
-     phase** — see `pcfx-mixed-mode-graphics` Recipe E for exact rules and the combined
-     VDC priority limitation.
+   - **Stills and scrolling scenery need different converters.** Stills: `pcfx-mixed-mode-graphics`
+     Recipe E and `examples/1024x480_example`. Scrolling stages: `pcfx-mixed-mode-scrolling` before
+     writing the tile converter (4 KING phases, KING colour changes only behind opaque VDC dots, checked over
+     every map); converting tiles as small stills shimmers on a console.
+   - The VDCs start 6 dots (18 ticks) left of KING's dot 0: one constant, no other correction.
    - Also check `320×400` centered in `341×480i` on VDC when you prefer integer 2:1
      horizontal sampling without the mixed-grid composite.
 4. **Coordinate invariant:** keep game physics and hitboxes in the **original logical
@@ -246,7 +247,8 @@ Build a single `tools/convert_all.py` (or `Makefile` target) driven by manifests
    math and deterministic frame-indexed test inputs.
 6. **Audio:** pack SFX into one resident KRAM ADPCM bank; add BGM as CD-DA (or ADPCM
    ring if streaming data during gameplay).
-7. **Cutscenes / boss / ending / save:** wire remaining scenes and BackupRAM save.
+7. **Cutscenes / boss / ending / save:** wire remaining scenes and BackupRAM save
+   (`pcfx-backup-saves`: store inside `/SRAM/<GAME>/` or `/CARD/<GAME>/`, never in root).
 
 ---
 

@@ -91,7 +91,8 @@ Declare coarse-grained seams in one header (e.g. `src/platform/platform.h`):
 - **Asset blobs:** `platform_read_blob_slice(id, off, len, dst)` — host stdio vs CD
   DMA/PIO using `lbas.h` (and TOC-first lookup for pressed discs).
 - **Save storage:** `platform_storage_read/write(name, buf, len)` — host file vs
-  BackupRAM.
+  BackupRAM via `<pcfx/filesys.h>` (`pcfx-backup-saves`: always create a per-game
+  directory in root, e.g. `/SRAM/MYGAME/SAVE.DAT`, never write loose files into root).
 - **Presentation hooks:** `platform_background_request(...)` /
   `platform_text_overlay(...)` returning `1` if hardware presented the layer, `0` to
   fall back to software compositing.
@@ -167,7 +168,9 @@ Never write every subsystem before the first boot. Gate each milestone in
 6. **Audio Integration:** resident ADPCM SFX bank first (confirm zero CD reads during
    SFX playback), then CD-DA music (or ADPCM streaming ring if CD must stay active).
    Verify output with `pcfx-headless --wav`.
-7. **Save Persistence:** write -> cold reboot -> read back BackupRAM round-trip test.
+7. **Save Persistence:** write -> cold reboot -> read back BackupRAM round-trip test
+   (`pcfx-backup-saves`: use `<pcfx/filesys.h>` with a per-game directory such as
+   `/SRAM/MYGAME/SAVE.DAT`, never root files; verify the `.srm` has `<DIR>` in root).
    If external FX-BMP is not present, fall back straight to internal BackupRAM slots
    without dead-end prompts.
 8. **Measure & Optimize (Structural First):** profile with `pcfx-headless-prof`

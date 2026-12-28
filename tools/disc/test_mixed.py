@@ -19,7 +19,7 @@ def test_mixed():
         def build(mode, *args):
             subprocess.run(['make', '-s', 'cd', 'APPEND=payload.dat', *args],
                            cwd=project, check=True)
-            tracks, catalog = parse_cue(project / 'game.cue')
+            tracks, catalog = parse_cue(next(project.glob('*.cue')))
             assert not check(tracks, catalog, quiet=True)
             assert [t.mode for t in tracks] == ['AUDIO', mode, 'AUDIO', 'AUDIO']
             assert [t.indexes[1] for t in tracks] == [0, 150, 150, 0]

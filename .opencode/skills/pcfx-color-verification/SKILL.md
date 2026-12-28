@@ -46,7 +46,7 @@ python3 PCFX_Skills/pcfx-color-verification/check_palette_reference.py shot.png 
 A failing sample looks like this, and names the bug instead of describing a vibe:
 
 ```
-FAIL ( 10, 10) word=0x506F expected(YUV)=(207, 27, 14) actual=(82, 12, 123) err=166.5
+FAIL ( 10, 10) word=0x506F expected(YUV)=(237, 11, 23) actual=(82, 12, 123) err=184.5
      closest match: RGB565 -> (82, 12, 123)
      *** on-screen colour matches a RGB565 decode, not Y8U4V4. The palette word is
      very likely being interpreted with the wrong colour format somewhere in the

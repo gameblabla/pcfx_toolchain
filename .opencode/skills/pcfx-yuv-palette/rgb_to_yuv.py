@@ -15,9 +15,10 @@ def yuv_to_rgb(word):
     y = (word >> 8) & 0xFF
     u = (((word >> 4) & 0xF) << 4) - 128
     v = ((word & 0xF) << 4) - 128
-    r = y + (1167 * v) // 1024
-    g = y + (-404 * u - 594 * v) // 1024
-    b = y + (2081 * u - v) // 1024
+    # full-range BT.601 (JPEG), as the console's DAC measures; lrint of the emulator = round here
+    r = y + round(1.402 * v)
+    g = y + round(-0.344136 * u - 0.714136 * v)
+    b = y + round(1.772 * u)
     clamp = lambda c: 0 if c < 0 else (255 if c > 255 else c)
     return clamp(r), clamp(g), clamp(b)
 
@@ -27,8 +28,8 @@ def rgb_to_yuv(r, g, b):
     +/-3 window. `forbid_grey` stops saturated-but-dark colours collapsing to
     neutral grey, which is the single most common colour-quality complaint."""
     y0 = (77 * r + 150 * g + 29 * b) >> 8
-    u4c = 8 + (b - y0) // 32
-    v4c = 8 + (r - y0) // 18
+    u4c = 8 + round((b - y0) / (1.772 * 16))
+    v4c = 8 + round((r - y0) / (1.402 * 16))
     u4lo, u4hi = max(0, u4c - 3), min(15, u4c + 3)
     v4lo, v4hi = max(0, v4c - 3), min(15, v4c + 3)
 
@@ -41,9 +42,9 @@ def rgb_to_yuv(r, g, b):
             if forbid_grey and u4 == 8 and v4 == 8:
                 continue
             v = (v4 << 4) - 128
-            ro = (1167 * v) // 1024
-            go = (-404 * u - 594 * v) // 1024
-            bo = (2081 * u - v) // 1024
+            ro = round(1.402 * v)
+            go = round(-0.344136 * u - 0.714136 * v)
+            bo = round(1.772 * u)
             # Best Y for this chroma, then score with a green-weighted metric
             # (the eye is most sensitive to green error).
             ysum = (r - ro) + (g - go) + (b - bo)

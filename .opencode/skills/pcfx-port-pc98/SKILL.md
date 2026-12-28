@@ -13,6 +13,13 @@ Keep all game-specific offsets, tile tables, and decompression constants inside 
 game project's own `tools/` and `src/` — never hardcode one game's layout into shared
 tooling.
 
+## Cold-Start Rules (Read First)
+
+1. **Bootstrap first:** run `python3 tools/pc98/pc98_bootstrap.py <game.hdi> <dest> --name <name> --trace-x86` instead of hand-writing FAT/HDI parsers.
+2. **Probe unknown archives with `pc98_probe.py` (don't regex-scan blindly):** check `PC98_REPORT.md` or run `python3 tools/pc98/pc98_probe.py work/extracted/`. If `XOR`/`ROL8` leaves `/` in extensions or offsets past `file_size`, check **16-bit word rotations (`ROL16`, `<H`/`>H`)** and verify `offset[i] + size[i] <= offset[i+1] <= file_size` before extracting.
+3. **Time-box unknown compression & reach `make cd` fast:** if an archive body isn't a known magic (`LZ\x1A`, EXEPACK), either trace the `.EXE` loader (`disasm_16.py`) or park it and build a **bootable `make cd` vertical slice** first.
+4. **Workspace hygiene:** write intermediate extracts to `work/unpacked/` (not `/tmp/`), cap noisy shell dumps with `| head`, and parenthesize Python bitmasks as `(c & 0x7f) + 1`.
+
 ---
 
 ## 1. Platform Comparison & Mapping Matrix
@@ -56,15 +63,16 @@ the scale constants in **one shared header**:
    - **Mixed-mode `427×480i`:** in 7 MHz mode, the HuC6261 mixer runs on a **1024-tick
      grid**: a **VDC dot is 3 ticks** (341 dots) and a **KING/RAINBOW dot is 4 ticks**
      (256 dots). Because `lcm(3, 4) = 12`, leaving transparent pixels on the upper layer
-     so the lower layer shows **through** gives **5 color transitions per 12 ticks**
-     (`~427` effective horizontal pixels/line). Practical for **2D games only**.
+     so the lower layer shows **through** lets the color change at **6 uneven places per 12 ticks**
+     (`0 3 4 6 8 9`; "427" is just the mode's name). Practical for **2D games only**.
    - Paired with **480i interlaced fields** (each field draws its own 240 lines and its
      own half of each sprite), this preserves PC-98 `640×400` artwork far more faithfully
      than crushing `400` lines down to `240`.
-   - For smooth scrolling at 1-VDC-dot steps, store **4 pre-shifted KING phases**
-     (1 tick apart) and align with the confirmed **`+18` mixer-clock VDC/KING HSYNC
-     phase** — see `pcfx-mixed-mode-graphics` Recipe E for exact rules and the combined
-     VDC priority limitation.
+   - **Stills and scrolling scenery need different converters.** Stills: `pcfx-mixed-mode-graphics`
+     Recipe E and `examples/1024x480_example`. Scrolling stages: `pcfx-mixed-mode-scrolling` before
+     writing the tile converter (4 KING phases, KING colour changes only behind opaque VDC dots, checked over
+     every map); converting tiles as small stills shimmers on a console.
+   - The VDCs start 6 dots (18 ticks) left of KING's dot 0: one constant, no other correction.
    - Also check `320×400` centered in `341×480i` on VDC when you prefer integer 2:1
      horizontal sampling without the mixed-grid composite.
 4. **Coordinate invariant:** keep game physics and hitboxes in the **original logical
@@ -74,6 +82,74 @@ the scale constants in **one shared header**:
 ---
 
 ## 3. Decoding PC-98 4bpp Planar Graphics
+
+### 3a. Extracting PC-98 `.hdi` (Anex86) Hard Disk Images
+
+**Use the one-command bootstrap first** (`tools/pc98/pc98_bootstrap.py`):
+
+```sh
+python3 tools/pc98/pc98_bootstrap.py game.hdi my_port --name my_port --trace-x86
+```
+
+It creates the PC-FX project template, extracts `.hdi`/`.fdi`/`.hdm`, unpacks any
+`LZ\x1A` or EXEPACK executables, scans for MIDI/S98/VGM/PMD cues (carving embedded
+Standard MIDI Files into `work/midi/`), optionally traces x86-16 entry points via
+`tools/pc98/recomp/disasm_16.py`, and writes `PC98_REPORT.md` + `PC98_REPORT.json`.
+For individual steps, use `tools/pc98/pc98_disk_extract.py` (stdlib only) or
+`tools/pc98/pc98_gfx_tool.py` (`decode-planar`, `expand-pal4`, `scale2x`). For
+headless PC-98 reference runs and audio capture, use the `vendor/pc98hle_emu` submodule.
+
+If writing a custom parser, do **not** spend multiple turns probing `.hdi` files with
+ad-hoc byte scans. An Anex86 `.hdi` image has a standard **little-endian header**
+followed by a raw PC-98 partitioned disk image (commonly `512` or `1024` bytes/sector):
+
+| Offset | Size | Field |
+|---|---|---|
+| `0x04` | `u32` | `hdd_type` |
+| `0x08` | `u32` | `header_size` (typically `0x1000` / `4096`) |
+| `0x0C` | `u32` | `hdd_size` (raw image size in bytes) |
+| `0x10` | `u32` | `sector_size` (`512` or `1024`, occasionally `256`) |
+| `0x14` | `u32` | `sectors_per_track` |
+| `0x18` | `u32` | `heads` |
+| `0x1C` | `u32` | `cylinders` |
+
+Read the header first, jump to `header_size`, then locate the PC-98 partition's
+**BPB** (either right at `header_size` for a superfloppy, or at a cylinder-aligned
+offset such as `cyl * heads * spt * sector_size`, often listed in the PC-98 IPL
+partition table at `header_size + sector_size` / `+0x200`). Verify a candidate BPB
+by checking:
+
+```python
+import struct
+
+hdr = open(hdi_path, "rb").read(0x20)
+_, hdd_type, hdr_size, hdd_size, sec_size, spt, heads, cyls = struct.unpack("<8I", hdr)
+img = open(hdi_path, "rb").read()[hdr_size:]
+
+def valid_bpb(buf, off):
+    if off + 36 > len(buf):
+        return None
+    bps, spc, res, nfats, nroot, tot16, media, spf = struct.unpack_from("<HBHBHHBH", buf, off + 11)
+    if bps not in (256, 512, 1024) or spc not in (1, 2, 4, 8, 16, 32, 64):
+        return None
+    if nfats not in (1, 2) or nroot == 0 or spf == 0:
+        return None
+    fat_off = off + res * bps
+    if fat_off + 2 > len(buf) or buf[fat_off] < 0xF0 or buf[fat_off + 1] != 0xFF:
+        return None
+    root_off = fat_off + nfats * spf * bps
+    data_off = root_off + ((nroot * 32 + bps - 1) // bps) * bps
+    return {"part_off": off, "bps": bps, "spc": spc, "res": res,
+            "nfats": nfats, "nroot": nroot, "spf": spf,
+            "fat_off": fat_off, "root_off": root_off, "data_off": data_off}
+```
+
+Once `valid_bpb()` matches, `mtools` (`MTOOLS_SKIP_CHECK=1 mdir -i img@@<hdr_size+part_off> ::`)
+or a 20-line FAT12/FAT16 cluster walker extracts every file in one step. Sanity-check
+the extraction immediately against known root files (`IO.SYS` / `MSDOS.SYS` /
+`COMMAND.COM` sizes and readable `CONFIG.SYS` / `AUTOEXEC.BAT`).
+
+### 3b. Bitplane Layout & Palette Expansion
 
 PC-98 16-color graphics store each 8-pixel horizontal byte across **4 separate bitplanes**
 (commonly ordered `B` = bit 0, `R` = bit 1, `G` = bit 2, `E` = bit 3, MSB = leftmost
@@ -171,7 +247,8 @@ Build a single `tools/convert_all.py` (or `Makefile` target) driven by manifests
    math and deterministic frame-indexed test inputs.
 6. **Audio:** pack SFX into one resident KRAM ADPCM bank; add BGM as CD-DA (or ADPCM
    ring if streaming data during gameplay).
-7. **Cutscenes / boss / ending / save:** wire remaining scenes and BackupRAM save.
+7. **Cutscenes / boss / ending / save:** wire remaining scenes and BackupRAM save
+   (`pcfx-backup-saves`: store inside `/SRAM/<GAME>/` or `/CARD/<GAME>/`, never in root).
 
 ---
 
@@ -193,6 +270,30 @@ Build a single `tools/convert_all.py` (or `Makefile` target) driven by manifests
 - **Calling CD reads for SFX or mid-stage data while CD-DA plays:** rewinds the music.
   Audit every stage script and pack/co-locate stage blobs for fast transitions
   (`pcfx-cd-assets §3`).
+- **Spending turns hand-guessing `.hdi` FAT offsets:** read the Anex86 header and scan
+  for a valid BPB (`fat[0] == media && fat[1] == 0xFF`) once (§3a).
+- **Accepting a partial archive decryption (`/` in extensions or bogus `0x01xxxxxx` offsets):**
+  if a byte-wise transform (`XOR` / `ROL8`) makes filenames *almost* readable but leaves
+  dots as slashes or offsets larger than the archive, immediately test **16-bit word
+  rotations (`ROL16`, `<H` and `>H`)** and cross-byte shifts. Never extract entries until
+  the header string is clean and `offset[i] + size[i] <= offset[i+1] <= file_size`.
+- **Spending 5+ turns blindly guessing an unknown compressor (LZSS/RLE):** run
+  `tools/pc98/pc98_probe.py` first. If the body isn't a known magic (`LZ\x1A`, EXEPACK),
+  either trace the game's `.EXE` loader routine (`disasm_16.py`) or park the asset as a
+  best-effort decode and reach a **bootable `make cd` vertical slice** first, then return.
+- **Operator-precedence bugs in quick probe scripts:** in Python, `+` binds tighter than
+  `&` (`c & 0x7f + 1` parses as `c & 0x80`). Always parenthesize `(c & 0x7f) + 1`, and
+  extract intermediate blobs into `work/unpacked/` rather than `/tmp/`.
+- **Bloating context with huge hex/ls dumps during long runs:** cap shell probe output
+  with `| head` or concise summaries so context stays lean and local decode stays fast.
+- **Swapping `king_set_bg_size` arguments or KRAM byte order:** signature is
+  `king_set_bg_size(bg, height, width, sub_height, sub_width)` (height **before** width);
+  for 8bpp KRAM, the left/even-x pixel is the **high** byte (`pcfx-king-framebuffer §2`).
+- **Leaving a solid-color placeholder PNG in the preview folder once game files are
+  extracted:** decode and inspect at least one real game asset before wiring the PC-FX
+  player so the pipeline is proven end-to-end.
+- **Grepping `scripts/pcfx-rules.mk` repeatedly for CD blobs:** use `APPEND` in the
+  project `Makefile` and read `pcfx-cd-assets` for `lbas.h` / `BINARY_LBA_*` rules.
 - **Hardcoding magic offsets from a single game inside shared skills/tools:** put
   format parsers inside the game repo's `tools/` directory.
 

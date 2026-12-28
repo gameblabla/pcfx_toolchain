@@ -1,6 +1,6 @@
 ---
 name: pcfx-cd-assets
-description: Getting data onto and off a PC-FX disc - the APPEND/lbas.h LBA mechanism, CD to RAM and CD to KRAM reads, DMA vs PIO, when CD access is safe, RAM budgeting in 2 MB, asset build pipelines, finding data through the drive's TOC before the linked LBA, and laying a disc out for pressing (Red/Yellow Book gaps, audio track 1, DDP via make master / make ddp). Use when adding assets, loading levels or graphics at runtime, when a load hangs or returns garbage, when the program no longer fits in RAM, or when a disc is going to a pressing plant.
+description: Getting data onto and off a PC-FX disc - the APPEND/lbas.h LBA mechanism, CD to RAM and CD to KRAM reads, DMA vs PIO, when CD access is safe, RAM budgeting in 2 MB, asset build pipelines, finding data through the drive's TOC before the linked LBA, and laying a disc out for pressing (Red/Yellow Book gaps, audio track 1, DDP via make master / make ddp). Use when adding assets, loading levels or graphics at runtime, when a load hangs or returns garbage, when the program no longer fits in RAM, when a disc is going to a pressing plant, when a burned CD-R is not recognised by the console, or when the drive hangs with its light on.
 ---
 
 # Assets and the CD
@@ -43,7 +43,8 @@ campaign:
 - **Verify every DMA destination** rather than trusting SCSI status
   (`cd: verify every DMA destination instead of trusting SCSI status`) — the drive can
   report success having written nothing. libpcfx now gives *every sector* its own verify probe.
-- **Full SCSI bus reset (not SEEK) between read retries.**
+- **When the drive holds the bus after a failed read, a bus reset (not SEEK) before the retry**, then wait
+  for it as in §10. If the bus is free, retry without one: a reset costs over a second.
 - **Disarm KING SCSI DMA (register `0x0B`) at every teardown.**
 - **Pause the interval timer across every CD operation** — a timer IRQ inside a CD/KING
   sequence corrupts it.
@@ -105,6 +106,8 @@ Watch that number. Techniques used here when it got tight:
   veneers. This is a large architectural commitment; use it only when simpler asset
   streaming and code-size reductions are insufficient.
 - **Keep assets on the disc and page them in** rather than baking everything into the image.
+- **Use the RAM below the program**: `0x0000`-`0x7BFF` is free for tables and state (tested,
+  [pcfx-low-ram]). That is 31 KB that the figure above does not count.
 - Add a **build-time memory budget report and gate** so an overrun fails the build instead
   of failing to boot. See [pcfx-freestanding-runtime] for the final map and ELF audit.
 
@@ -263,6 +266,55 @@ It never moves the first data track's sectors; tracks behind the data move, and 
 found by track number (pcfx-cdlink's `cddaheader` names numbers, not LBAs). openddp runs with
 `--no-postgap` because the post-gap is already in the image. A verified DDP and an emulator
 boot are **not** proof that a plant keeps every sector: ask for a test pressing.
+
+## 9. Burned discs: the console does not see the disc
+
+Case (2026-12-27): the BIOS showed "no disc" twice. All data sectors on the CD-R equalled the image and a PC drive read
+every one without error. The fault was **in front of** the data track, where no comparison looked.
+
+- **It was the burning software, not the image.** The image's pre-gap was right. `cdrecord` in raw mode (`-raw96r`) does not write
+  it but *generates* its own, 26 sectors at a time, and unpatched it left every second transfer **unscrambled**: 72 of 150
+  sectors, the last 20 of them right before the boot sector. PC drives do not report it.
+- **The layout was not at fault.** With cdrecord repaired, the game boots on the console with the same 150-sector (2 s) pre-gap
+  (2026-12-28). Do not lengthen the gap to cure this. Retail discs examined have 225 (75 silent + 150 Mode 1); a longer gap only changes which
+  sectors a faulty burner damages, which is why an earlier disc with 225 booted in spite of the same bug.
+- Not known: how many bad sectors a console drive puts up with. Some discs from the unpatched burner did boot.
+
+What to do:
+
+1. Burn with software that writes the image's own pre-gap, or with a cdrecord whose `pad_track()` clears its buffer for each transfer
+   (`encsectors()` scrambles in place).
+2. **Check the pre-gap on the disc**, not only the files: read it back raw, or run the disc in the PC's drive with
+   `pcfx-headless cdrom:/dev/sr0`. Its BIOS refuses a track whose last 4 pre-gap sectors are unreadable, have a wrong EDC or are unscrambled. An
+   image can never show this fault. The rule of 4 is inferred (`vendor/pcfxemu/docs/cd-run-in.md`; `PCFX_CD_RUN_IN=off` turns it off).
+3. If the data verifies and the console still sees no disc, suspect the burn before the game: at that point none of its code has run.
+4. Compare the TOC of the disc with the CUE. An audio track 1 in front plus a wrong pre-gap moves INDEX 01.
+5. Some PC drives hang writing audio-then-data discs in SAO/DAO mode; raw mode worked there. A simulation run did not show it.
+
+## 10. A drive that hangs
+
+Case (2026-12-27): a game loaded for ever with the drive's red light on. Its boot code reset the SCSI bus and then asked for the
+TOC while the drive was still starting. The disc without that worked at once. Which of its changes did it is not known, but each
+rule below holds in any case:
+
+- **Do not reset the bus at boot** unless the BIOS left it busy (BSY set with no command of yours).
+- **After any reset, send TEST UNIT READY until it is good** before any other command. The first answer is UNIT ATTENTION, then NOT READY
+  for a second or more. Official games do this.
+- **A drive that stops answering keeps BSY, and only a bus reset frees it.** Retrying a command cannot help. So each path that gives up must leave the bus free:
+  drain what is offered, and if BSY stays, reset, wait as above, repeat the read, restart the music. An official game does not get over this either; yours can.
+- Every wait has a time limit counted by a clock that runs then (raster or fields, not a timer that CD code stops).
+- Look at the phase lines only while REQ is up.
+- Verify marks: data can contain the mark. Use another mark for each retry before you call a read bad.
+- **Check data, not status**: sums for each file, a second copy on the disc for what the game cannot do without, one try each before
+  switching (the drive has already reread a bad sector up to 15 times).
+- Do not ask READ SUB-Q near a track's end: one console hang fits a drive that never finishes that command. Time the song yourself.
+- Finish or drop the drive's command before BIOS save calls, and send none during them.
+- Align loads: on a console, misaligned `ld.h`/`ld.w` raise NMIs, and the BIOS never returns from an NMI. It looks like a CD hang when it happens while loading.
+
+Test each path by injecting the fault ([pcfx-emulator-testing] §10). A clean run proves nothing here.
+
+Loading time: 150 sectors/s, plus 9 to 40 fields a seek (emulator). The motor stops after ~15 s idle and then needs some 6 s: in
+menus keep it awake with a seek every 8 s or so. Lay files out in the order they are read.
 
 ## Related
 

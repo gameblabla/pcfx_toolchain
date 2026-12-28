@@ -83,6 +83,7 @@ Copy FE_game `f7_build` (`src/floor7.c`) — it already has the fixed-point deta
 Timer period one line = 91 ticks of CPUclk/15 = 1365 clk. Rules, all measured:
 * **Save in low RAM, r0-relative** (`st.w r10, 0x7BC0[r0]`): no stack pointer, no base
   register, and the block shares the DRAM page of the BIOS RAM vector table (0x7FD8).
+  What is safe there: [pcfx-low-ram].
 * **Read the interrupted code's KING select (`in.h 0x600`) first and write it back
   last**: the main loop may be between a KING register select and its data (KRAM bursts).
 * **Port reads before any RAM load** (a load waits behind posted stores; a port read

@@ -261,6 +261,8 @@ output rather than extrapolating from assembly or host-CPU folklore.
 | **pcfx-input** | Reading the FX-Pad. |
 | **pcfx-backup-saves** | BackupRAM (`/SRAM`) and FX-BMP (`/CARD`) saves via `<pcfx/filesys.h>`. Always put files inside a per-game directory, never in root. |
 | **pcfx-vdc-tiles-sprites** | 2D games: tilemaps, scrolling, sprites, two-chip layering. |
+| **pcfx-low-ram** | The 32 KB below the program: what is safe, r0-relative hot state, `lowtest.c`. |
+| **pcfx-mixed-mode-scrolling** | KING + VDC scenery that scrolls at 480i: phases, art rule, `phase_mix.py`. |
 | **pcfx-kram-layout** | Planning KRAM; corruption where two subsystems overlap. |
 | **pcfx-software-3d** | Any 3D: budget, LOD, viewport — decide *what* to draw. |
 | **pcfx-3d-rasterizer** | Where pixels go (RAM work frame vs KRAM), the FE_game gold-standard 16bpp field-aware renderer, span/column kernels, DRAM-page load clustering, hand-scheduled V810 passes. |

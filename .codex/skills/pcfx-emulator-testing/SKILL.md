@@ -132,7 +132,7 @@ Do not claim real-hardware correctness from a green emulator run.
   that remove instructions or memory traffic are safe everywhere.
 - **CD/SCSI timing and KING DMA** diverge most. This workspace has documented emulator
   errata: `vendor/pcfxemu/docs/king-dma-erratum.md`, `king-pio-read-erratum.md`,
-  `king-scsi-page-contention.md`, and `vendor/libpcfx/docs/CD_DMA_MATRIX_RESULTS.md` (a real
+  and `vendor/libpcfx/docs/CD_DMA_MATRIX_RESULTS.md` (a real
   hardware test matrix). Read them before trusting a CD path.
 - Note the emulator prints `[KING] PIO-read erratum ENABLED` — it is deliberately
   modelling a real hardware hang. Disable with `PCFX_KING_PIO_ERRATUM=0` only to isolate.
@@ -152,6 +152,10 @@ after the emulator said the port was fine.
 | A KING/VDC sequence interrupted by an IRQ mid-run | no bus arbitration between the CPU run and the engine | real HW: garbled text, dropped tiles |
 | CD DMA vs KING page contention | timing-approximate; see the errata above | `CD_DMA_MATRIX_RESULTS.md` burns |
 | Unpopulated / mirrored KRAM addresses | the emulator backs the whole address space with RAM | real HW: silent corruption |
+| A burner's bad pre-gap | an image holds the right one; run the burned disc itself (`cdrom:/dev/sr0`) | real HW: BIOS sees no disc ([pcfx-cd-assets] §9) |
+| Misaligned `ld.h`/`ld.w` | raises no NMI by default; the console does, in about one of 10 in tight loops. `PCFXEMU_MISALIGN=1` lists them | real HW: picture stands still for good |
+| RAINBOW not armed in a field | the emulator repeats the last arm. Count arms in the program | real HW: garbage field |
+| CD command while SCSI and the shown BG share a page | not modelled ([pcfx-kram-layout] §1) | real HW: stalls of seconds to minutes |
 | Sub-cycle races (SATB DMA latch, RAINBOW re-arm edge) | scanline-granular, not dot-granular | real HW |
 
 **Do not invent an emulator procedure for these.** Comparing two screenshots at the same
@@ -207,6 +211,25 @@ package ships its June image as a zip), or the pre-change sources rebuilt with t
 library. Two runs at the same frame counts separate "my change broke it" from "it
 was always like this" — `LOOP=1` in the RAINBOW player turned out to be broken in the
 original too.
+
+## 10. Injecting CD faults
+
+Environment variables of `pcfx-headless` (the emulator pinned in `vendor/pcfxemu`; `docs/cd-hang.md`, `cd-stall.md`, `cd-run-in.md`):
+
+| Variable | Effect |
+|---|---|
+| `PCFX_CD_HANG=28:7` | the 7th READ(10) is never answered and BSY stays. `de:1`, `d8:1` alike; `@LBA` stops within a read; `starting` is the default (DEh sent while the drive starts); `off` |
+| `PCFX_CD_SUBQ_HANG=data` | READ SUB-Q after a song's end never finishes (`command`, `status`: in that phase) |
+| `PCFX_CD_BAD=LBA,..` | sectors that never read |
+| `PCFX_CD_STALL=LBA:FIELDS,..` | a sector comes that much later |
+| `PCFX_CD_RUN_IN=off` | accept a data track behind a damaged pre-gap |
+| `PCFX_KING_DMA_ERRATUM=1` | DMA fault model |
+| `PCFXEMU_CD_MEDIA=cdr` | seek and read times of a CD-R |
+| `PCFXEMU_CD_TRACE=1` | print each drive command |
+| `PCFXEMU_MISALIGN=1`, `2`, `3` | list misaligned accesses, stop at the first, raise an NMI at each |
+
+Do at least: a hang at the first read after boot, one in the middle of a level load, one in the first music command, and one bad
+sector for each kind of file. Pass = the game goes on, or says what is wrong. First see the old code hang.
 
 ## Related
 

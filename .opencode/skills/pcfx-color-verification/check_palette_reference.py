@@ -42,9 +42,10 @@ def yuv_word_to_rgb(word):
     y = (word >> 8) & 0xFF
     u = (((word >> 4) & 0xF) << 4) - 128
     v = ((word & 0xF) << 4) - 128
-    r = y + (1167 * v) // 1024
-    g = y + (-404 * u - 594 * v) // 1024
-    b = y + (2081 * u - v) // 1024
+    # full-range BT.601 (JPEG), as the console's DAC measures; lrint of the emulator = round here
+    r = y + round(1.402 * v)
+    g = y + round(-0.344136 * u - 0.714136 * v)
+    b = y + round(1.772 * u)
     clamp = lambda c: 0 if c < 0 else (255 if c > 255 else c)
     return clamp(r), clamp(g), clamp(b)
 

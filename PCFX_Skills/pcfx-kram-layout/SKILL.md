@@ -34,6 +34,11 @@ framebuffer** — if a subsystem is showing another subsystem's data, check this
 Routing CD-DMA to the page your framebuffer is *not* on is the simplest way to make disc
 loads safe during gameplay.
 
+**It is also a matter of speed, on a console only.** Console test: with SCSI on the page that the background is
+fetched from, each CD command stalled for seconds, and with 12 of 16 microprogram slots busy one run made no
+progress in 15 minutes. On different pages it was instant even with all 16 busy. pcfxemu does not model
+this. A loading screen that draws a KING background needs `king_set_kram_pages(1, 0, ...)` or a stopped microprogram.
+
 ## 2. The one-page rule for backgrounds
 
 **All backgrounds must fit in the same KRAM page.** They cannot be split across pages; if

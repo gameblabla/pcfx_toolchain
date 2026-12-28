@@ -98,11 +98,11 @@ static void game_screen_palette(void)
     for (i = 0; i < 256; ++i) tetsu_set_palette((u16)i, 0x0188);
     tetsu_set_palette(1, 0x0188); /* black gameplay field */
     tetsu_set_palette(2, 0xFF88); /* white text */
-    tetsu_set_palette(3, 0x1DF6); /* blue */
-    tetsu_set_palette(4, 0xE31A); /* yellow */
-    tetsu_set_palette(5, 0x9730); /* green */
-    tetsu_set_palette(6, 0x506F); /* red */
-    tetsu_set_palette(7, 0xB2A0); /* cyan */
+    tetsu_set_palette(3, 0x21F7); /* blue */
+    tetsu_set_palette(4, 0xE209); /* yellow */
+    tetsu_set_palette(5, 0x9531); /* green */
+    tetsu_set_palette(6, 0x4C6F); /* red */
+    tetsu_set_palette(7, 0xB2B0); /* cyan */
 }
 
 static void game_screen_init(void)

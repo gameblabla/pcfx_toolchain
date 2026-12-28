@@ -1,6 +1,6 @@
 # PC-FX skill bundle — index and router
 
-Forty-six knowledge modules (40 PC-FX modules + 6 general graphics/restoration modules under "Other"). Each is a directory with a
+Forty-eight knowledge modules (42 PC-FX modules + 6 general graphics/restoration modules under "Other"). Each is a directory with a
 `SKILL.md`; some ship runnable tools next to it.
 
 > **Read the router first (do not truncate with `head -40`).** Open **only** the
@@ -12,7 +12,7 @@ Forty-six knowledge modules (40 PC-FX modules + 6 general graphics/restoration m
 >   writes `PC98_REPORT.md`). Also ships `tools/pc98/pc98_gfx_tool.py`,
 >   `tools/pc98/recomp/`, and `vendor/pc98hle_emu/`.
 > - **Multi-engine / 1024-tick / 480i / mixed mode**: read `pcfx-mixed-mode-graphics`
->   and `pcfx-king-framebuffer` (note `king_set_bg_size(bg, h, w, subh, subw)` puts
+>   (and `pcfx-mixed-mode-scrolling` if it moves) and `pcfx-king-framebuffer` (note `king_set_bg_size(bg, h, w, subh, subw)` puts
 >   height **before** width, and KING/RAINBOW stay `256` wide while 7 MHz VDC is `341`
 >   wide).
 > - **Build / `APPEND` / `lbas.h` / CD image**: read `pcfx-bringup` and `pcfx-cd-assets`.
@@ -57,7 +57,10 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | **Worked before, broken after a change** (port, refactor, re-encode, toolchain/emulator update) | **pcfx-regression-triage** — before touching code |
 | Code uses `eris_*` / `<eris/...>` / `-leris`, or was just moved to libpcfx | **pcfx-liberis-port** |
 | Link errors, bad CD image | **pcfx-bringup** |
-| Adding assets, loading at runtime, out of RAM | **pcfx-cd-assets** |
+| Adding assets, loading at runtime, out of RAM | **pcfx-cd-assets**, then **pcfx-low-ram** (31 KB below the program) |
+| **Burned CD-R not recognised by the console**, though its files verify | **pcfx-cd-assets §9** (the pre-gap; run the disc itself with `cdrom:/dev/sr0`) |
+| **Loads for ever, drive light on**; a drive that stops answering | **pcfx-cd-assets §10**, then **pcfx-emulator-testing §10** (inject the fault) |
+| Which RAM below 0x8000 is safe; hang before `main` after adding `.zbss` | **pcfx-low-ram** |
 | **Area transitions pause 1–2s on 2× CD, or disc read cuts/rewinds CD-DA** | **pcfx-cd-assets §3** (pack end-to-end, co-locate transition art, read-ahead, end fades early, audit mid-song reads) |
 | **Put a video (mp4/mkv) on a disc**, FMV intro/cutscene with sound, `Rainbow_Play` | **pcfx-rainbow §8** (`examples/rainbow-movie`: drop it in `input/`, `make`), then pcfx-audio §1b |
 | Mixed-mode discs, MODE1/2352 or MODE1/2048, disc going to a **pressing plant**, DDP, audio track 1, gaps; data found on a CD-R but not on a pressed disc | **pcfx-cd-assets §7–§8** (TOC-first lookup; `make master` / `make ddp`; `tools/disc/README.md`) |
@@ -70,6 +73,7 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | Bitmap / software-rendered output | **pcfx-king-framebuffer** |
 | **Put a PNG/still picture onscreen**, or choose among 8bpp, 16-color, 64K/high-color, and 16M modes | **pcfx-2d-picture** first; it routes to KING BG0, VDC, RAINBOW, or the direct-YUV path and explains palette/index handling. |
 | **Combine multiple video engines** (KING + dual VDC + RAINBOW + Tetsu priorities/palette/blanking) | **pcfx-mixed-mode-graphics** |
+| **Mixed KING + VDC scenery that scrolls**; edges change width, dots blink or sprites slide while the view moves | **pcfx-mixed-mode-scrolling** (the `1024x480_example` is for stills) |
 | Software-3D renderer black/blank; transform or page-flip bugs | **pcfx-3d-pipeline §1 first** — it names both causes — then pcfx-king-framebuffer, pcfx-emulator-testing |
 | "Every piece works in isolation but the renderer draws nothing" | **pcfx-3d-pipeline §1b** (the MUL high word), then §1a (the CG-base units) |
 | 480i / interlaced 3D: edges comb or every line pair looks swapped; a field shows a half-old picture | **pcfx-3d-pipeline §3** (matched pairs, field order, screenshot at even frame counts), then **pcfx-3d-rasterizer §8.1–§8.3** |
@@ -164,12 +168,14 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | `pcfx-project-planning` | planning a multi-module PC-FX game/port from scratch: output contract, budgets, layer/audio matrix, platform seams, vertical-slice milestones | |
 | `pcfx-port-pc98` | porting PC-9801 games (640×400, 4bpp planar gfx, 4-bit palette expansion, text VRAM, 16-bit code separation, HDI/FDI extraction) | |
 | `pcfx-mixed-mode-graphics` | combining KING + dual VDC + RAINBOW + HuC6261 Tetsu priorities, enable bits, chroma key, 512-entry palette map, KRAM/blanking rules | |
+| `pcfx-mixed-mode-scrolling` | scrolling 480i KING + VDC scenery without shimmer: four phases, the art rule, fields, bands, KRAM map | `phase_mix.py` (solver and check) |
+| `pcfx-low-ram` | RAM below 0x8000: tested-safe ranges, r0-relative state, crt0 and BIOS use, top of RAM | `lowtest.c` |
 | `pcfx-chiptune-convert` | converting retro chiptune/FM/PSG audio to CD-DA, KING ADPCM rings, or packed SFX banks | `tools/audio/chiptune_convert.py` |
 | `pcfx-3d-pipeline` | verified cube template in the FE_game shape (16bpp RAM frame, row-extent uploads, per-field KING IRQ; 240p 60 fps, 480i 30 matched pairs/s), the black-screen and `memset` traps, interlace, `make bench`, host oracle | `template/` |
 | `pcfx-3d-rasterizer` | where pixels go (RAM frame vs straight into KRAM), FE_game's field-aware 16bpp renderer (near-to-far mask, 480-row pair raster, setup passes, uploads, measured history), span kernels in C and V810 asm, DRAM-page clustering, clipping | |
 | `pcfx-3d-from-scratch` | output contract, renderer class, asset pipeline, frame chain, bring-up gates | |
 | `pcfx-self-improve` | the agent loop: ground truth, profile routing, brute force, vision checks, honest reporting | |
-| `pcfx-cd-assets` | LBA mechanism, CD→RAM/KRAM, DMA vs PIO, RAM budget, TOC-first data lookup, pressing layout and DDP (`make master` / `make ddp`) | |
+| `pcfx-cd-assets` | LBA mechanism, CD→RAM/KRAM, DMA vs PIO, RAM budget, TOC-first data lookup, pressing layout and DDP (`make master` / `make ddp`), burned discs, drive hangs | |
 | `pcfx-kram-layout` | KRAM pages, per-engine routing, coexistence, corruption | |
 | `pcfx-king-framebuffer` | BG0 256-colour bitmap, KRAM layout, double buffering | |
 | `pcfx-2d-picture` | Still-picture route selection, KING 2/4/8bpp and direct-YUV formats, 512-entry palette offsets, VDC 16-color groups | |

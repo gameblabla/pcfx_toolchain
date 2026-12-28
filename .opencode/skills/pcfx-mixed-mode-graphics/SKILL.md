@@ -93,7 +93,7 @@ These three rules catch most black-screen and wrong-order bugs:
    Y/U/V key bounds.
 
 ### Recipe E: Wide `427×480i` Mixed-Mode High-Resolution Composite (1024-Tick Grid)
-How the **~427 effective horizontal pixels per line** actually work on the HuC6261 mixer
+How the extra horizontal detail (the mode is called "427" here, see below) works on the HuC6261 mixer
 (per `vendor/pcfxemu/docs/README_HUC6261_TIMING_V3.md` and `C6261.WRI §2.6–2.7`):
 
 - **The 1024-tick mixer grid:** in **7 MHz dot-clock mode**, the HuC6261 composes on a
@@ -103,26 +103,25 @@ How the **~427 effective horizontal pixels per line** actually work on the HuC62
     directly feasible on the VDCs when Tetsu is set to interlaced.
   - **1 KING / RAINBOW dot = 4 mixer ticks** → **`256` pixels wide only** (`256×240` or
     `256×480i`, never `320` wide, even in 7 MHz mode).
-- **Why ~427 pixels/line:** `lcm(3, 4) = 12` mixer ticks. Within each 12-tick group,
-  VDC dots step at `0, 3, 6, 9` and KING dots step at `0, 4, 8` — producing **5 distinct
-  color-transition intervals** per 12 ticks (`5/12 × 1024 ≈ 426.7` ≈ **427 effective
-  horizontal pixels/line**).
+- **How much detail:** `lcm(3, 4) = 12` mixer ticks. VDC dots step at `0, 3, 6, 9` and KING
+  dots at `0, 4, 8`, so the color can change at **6 places** in 12 ticks: `0 3 4 6 8 9`
+  (512 a line), **unevenly spaced** 3, 1, 2, 2, 1, 3 ticks apart and not independent of each other.
+  `427` is only this mode's name in these skills: an earlier version counted 5 places. Neither number is a
+  framebuffer width; judge the encoder by its error against the source, not by a dot count.
 - **How to unlock it:** place a **transparent pixel line/pattern** on the upper-priority
   layer (VDC over KING, or KING over VDC) so the lower layer shows **through** between
   the upper layer's dot edges. Combine with **480i interlaced fields** (each field carries
   its own 240 lines + its own half of each sprite) for **`427×480i`** effective detail
   on high-res `640×400` ports.
-- **Smooth mixed scrolling (4 sub-tick KING phases):** naively, a mixed VDC+KING picture
-  only stays aligned in `12`-tick steps (4 VDC dots / 3 KING dots). To scroll by
-  single VDC dots, store **4 pre-shifted KING phases** in KRAM (1 mixer tick apart,
-  `0..3`): when scrolling by `x` VDC dots, display phase `(3 * x) mod 4` at KING dot
-  `(3 * x - phase) / 4`. Put **even phases in KRAM bank A** (`microprogram slots 0..7`)
-  and **odd phases in bank B** (`slots 8..15`), moving the microprogram slots with the
-  phase so reads and writes stay in opposite banks. (Note: at odd KING positions, the
-  leftmost 4-tick KING dot can be stale and is normally hidden in TV overscan.)
-- **VDC/KING HSYNC phase:** `+18` mixer clocks (confirmed on real PC-FX hardware
-  2026-12-10; `vendor/pcfxemu/docs/README_HUC6261_TIMING_V3.md`). Account for this when
-  generating aligned dual-layer pixels offline!
+- **Stills only, as it stands.** `examples/1024x480_example` is a valid model for a picture
+  that does not move. If mixed scenery **scrolls**, read `pcfx-mixed-mode-scrolling` first: it needs
+  four KING pictures 1 tick apart *and* art made under one more rule (each change of KING's colour behind
+  an opaque VDC dot). Art made for stills shimmers on a console when it is scrolled.
+- **Where the VDCs start:** with `vdc_init_7MHz()`'s timing, VDC dot `v` begins at mixer tick
+  `3v - 18`, 6 VDC dots left of KING's dot 0. That is the "+18" of pcfxemu's
+  `README_HUC6261_TIMING_V3.md`. Take it out **once**, as a scroll of -6 dots or as `VDC_ORIGIN = -18` in the
+  encoder. Console captures (2026-12-10, and a phase test disc on 2026-12-27) show no
+  further offset: within 0.01 tick of pcfxemu. Do not correct for it twice.
 - **Hardware limitation — combined VDC priority:** Tetsu combines **both VDCs before
   priority selection**, exposing only **one** `vdcbg` priority and **one** `vdcspr`
   priority. You **cannot** sandwich a KING layer *between* VDC0 sprites and VDC1 sprites.
@@ -131,10 +130,9 @@ How the **~427 effective horizontal pixels per line** actually work on the HuC62
   (`pcfx-v810-performance §2.1`). Keep `16-color` vs `256-color` measured against your
   field budget.
 - **Hardware verification note:** `1024` is the mixer grid, **not** an independently
-  addressable framebuffer width. The `+18` HSYNC phase is silicon-confirmed; the
-  4-phase mixed scrolling and exact 7 MHz mode-3 half-dot shift polarity (assumed 1.5
-  mixer ticks in `pcfxemu`) are **emulator-verified only** and still need retail-hardware
-  capture before claiming final accuracy.
+  addressable framebuffer width. The layer origin and the alignment of all four scroll phases are
+  console-confirmed (2026-12-27). The 7 MHz mode-3 half-dot shift polarity (assumed 1.5
+  mixer ticks in `pcfxemu`) is **emulator only**.
 
 Always keep the **dot clock** consistent between Tetsu and both VDCs (`5 MHz` = 256 px
 wide on both VDC and KING, `7 MHz` = **341-dot** VDC grid — not 320, center 320-wide
@@ -199,6 +197,7 @@ units — verify the exact shift/unit against `vendor/libgamefx/src/tetsu.S` and
 
 ## Related
 
+- `pcfx-mixed-mode-scrolling` (this grid in motion: phases, art rule, fields, checker)
 - `pcfx-vdc-tiles-sprites` · `pcfx-king-framebuffer` · `pcfx-2d-picture`
 - `pcfx-rainbow` · `pcfx-kram-layout` · `pcfx-yuv-palette`
 - `pcfx-color-verification` · `pcfx-palette-transitions` · `pcfx-v810-performance`

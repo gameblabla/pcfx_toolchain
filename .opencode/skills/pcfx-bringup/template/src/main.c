@@ -123,9 +123,9 @@ static void set_palette(void)
      * looking constant will render a completely different hue. */
     tetsu_set_palette(1, 0x4088);            /* dark grey  */
     tetsu_set_palette(2, 0xC088);            /* light grey */
-    tetsu_set_palette(3, 0x1DF6);            /* blue       */
-    tetsu_set_palette(4, 0x9730);            /* green      */
-    tetsu_set_palette(5, 0x506F);            /* red        */
+    tetsu_set_palette(3, 0x21F7);            /* blue       */
+    tetsu_set_palette(4, 0x9531);            /* green      */
+    tetsu_set_palette(5, 0x4C6F);            /* red        */
 }
 
 /* --------------------------------------------------------- frame timing ---

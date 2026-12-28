@@ -386,10 +386,11 @@ def to_rgb(Y, U, V):
     y = Y.astype(np.float64)
     u = np.repeat(np.repeat(U.astype(np.float64), 2, 0), 2, 1)[:y.shape[0], :y.shape[1]]
     v = np.repeat(np.repeat(V.astype(np.float64), 2, 0), 2, 1)[:y.shape[0], :y.shape[1]]
-    r = y + 1.140 * (v - 128.0)
-    g = y - 0.394 * (u - 128.0) - 0.581 * (v - 128.0)
-    b = y + 2.032 * (u - 128.0)
-    return np.clip(np.stack([r, g, b], axis=2), 0, 255).astype(np.uint8)
+    # full-range BT.601 (JPEG), as the HuC6261 shows it (pcfxemu pcfx_yuv_color.h)
+    r = y + 1.402 * (v - 128.0)
+    g = y - 0.344136 * (u - 128.0) - 0.714136 * (v - 128.0)
+    b = y + 1.772 * (u - 128.0)
+    return np.clip(np.rint(np.stack([r, g, b], axis=2)), 0, 255).astype(np.uint8)
 
 
 def main():

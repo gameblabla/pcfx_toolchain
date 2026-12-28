@@ -15,8 +15,7 @@ from scipy.spatial import cKDTree
 TW, TH, KW, VW = 1024, 480, 256, 352
 # KING 256 dots * 4 ticks = 1024; VDC 352 dots * 3 ticks = 1056.
 # This specific 7-MHz HSR/HDR pair begins the VDC raster about 18
-# mixer clocks before KING pixel zero (emulator runtime calibrated).
-# Hardware verification should establish the exact real-chip offset.
+# mixer clocks before KING pixel zero (confirmed on a console, 2026-12-27).
 VDC_ORIGIN = -18
 TILE_BASE = 0x1000  # VDC word address; VDC tile IDs = TILE_BASE / 16 + tile number
 TILES_W = VW // 8
@@ -33,9 +32,9 @@ def yuv_from_rgb(rgb):
 
 def rgb_from_yuv(a):
     y,u,v=a[...,0],a[...,1]-128,a[...,2]-128
-    return np.clip(np.stack((y+1.1396484*v,
-                             y-.39453125*u-.580078125*v,
-                             y+2.0322265625*u-v/1024),-1),0,255)
+    return np.clip(np.stack((y+1.402*v,
+                             y-.344136*u-.714136*v,
+                             y+1.772*u),-1),0,255)
 
 def make_king_planes(target, overlay=None):
     # An opaque direct-color 16M BG0. Pixel Y is 8 bits; each pair shares U,V.
