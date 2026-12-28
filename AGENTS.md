@@ -75,7 +75,8 @@ PCFX_BIOS_DIR=/path/to/bios ./scripts/run-headless.sh \
     --pcfx --frames 1800 --screenshot build/hello.png examples/hello/game.cue
 ```
 
-For a new project, use `scripts/new-project.sh NAME DEST` and begin from the verified
+For a new project, use `scripts/new-project.sh NAME DEST` (`--template pc98-480i` for a
+PC-98 port) and begin from the verified
 bring-up template. For FMV, start from `examples/rainbow-movie` (drop a video in `input/`).
 A disc meant for pressing is laid out by `make master` / `make ddp` (`tools/disc/README.md`),
 and its program finds data through the drive's TOC first, linked LBAs only as a fallback. For a large game, keep only the boot program in the BIOS-loaded

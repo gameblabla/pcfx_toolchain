@@ -148,7 +148,7 @@ static void select_field(unsigned field)
 {
     /* C6261 O/E: odd=1, even=0. Hardware scanline phase is controlled by
      * TETSU; we only switch the content page at the start of vertical blank. */
-    const u16 offset=field ? 0 : 256;
+    const u16 offset=field ? 256 : 0;
     vdc_set_scroll(VDC0,0,offset);
     vdc_set_scroll(VDC1,0,offset);
     king_set_scroll(KING_BG0,0,(s16)offset);

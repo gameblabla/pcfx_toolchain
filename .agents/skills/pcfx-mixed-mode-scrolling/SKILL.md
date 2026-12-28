@@ -109,6 +109,8 @@ The emulator's `--vdc-phase` moves the VDCs by whole dots, so it cannot test a 1
 
 At 480i each field is its own moment. Every item here was a visible fault once.
 
+- `tetsu_get_field()` 0 shows the **even** rows of the 480 (0, 2, ..), 1 the odd ones. Swapped, a picture looks almost right but
+  jagged: compare a screenshot with the source, as it is and with the rows of each pair exchanged.
 - Scroll, KING picture, VDC map half and sprite list of a field belong to **the same moment**. Each field has
   its own scroll and its own 240 lines.
 - A SATB transfer shows one field late: write the list for the next field, and place its sprites by
