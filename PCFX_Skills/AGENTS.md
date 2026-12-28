@@ -278,7 +278,7 @@ output rather than extrapolating from assembly or host-CPU folklore.
 | **pcfx-optimize-loop** | Build knobs and automated search; the noise floor; recording results. |
 | **pcfx-emulator-testing** | Running, screenshotting, scripting input, and what it cannot prove. |
 | **pcfx-vision-assets** | Looking at a screenshot; asking the user for source art. |
-| **pcfx-audio** | ADPCM sound effects and CD-DA music. |
+| **pcfx-audio** | ADPCM sound effects and CD-DA music (`examples/cdda-libgamefx/`, `examples/cdda-lowlevel/`; not libpcfx's player). |
 | **pcfx-2d-code-examples** | Real working CD-DA/ADPCM/VDC/KING/microcode code examples, including the two VDC colour-mode patterns. |
 | **pcfx-cd-assets** | Getting data off the disc at runtime; asset pipelines; TOC-first lookup; discs for pressing (`make master` / `make ddp`). |
 | **pcfx-rainbow** | RAINBOW (HuC6271) video: start from `examples/rainbow-still`, `examples/rainbow-movie` (mp4/mkv → RMV2 256×448 in 480i, Mode 2 Form 2 dual-copy, beam-search KING ADPCM stereo, `Rainbow_Play`/`Rainbow_Service`) or the PCFV+MP2 player; stream format, authoring, per-field re-arm, scrolling, emulator gates. |

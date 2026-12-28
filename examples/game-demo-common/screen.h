@@ -153,7 +153,7 @@ static void game_screen_init(void)
     king_set_bat_cg_addr(KING_BG0SUB, 0, GAME_PAGE0 >> 10);
 }
 
-static void game_screen_flip(u32 base)
+static __attribute__((unused)) void game_screen_flip(u32 base)
 {
     king_set_bat_cg_addr(KING_BG0, 0, base >> 10);
     king_set_bat_cg_addr(KING_BG0SUB, 0, base >> 10);

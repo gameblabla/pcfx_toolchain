@@ -128,6 +128,7 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | **Save games / BackupRAM (`/SRAM`) / FX-BMP (`/CARD`)** | **pcfx-backup-saves** (always create a game directory in root, never write files into root) |
 | Sound effects, music, wrong pitch, garbage audio, streaming stereo ADPCM | **pcfx-audio** (§1b for rings/streams) |
 | **Convert chiptune / FM / PSG music** (PC-98 OPN/OPNA, VGM, MOD, WAV) to CD-DA / ADPCM / SFX bank | **pcfx-chiptune-convert**, then **pcfx-audio** |
+| **CD-DA music**: play a track, or it is silent, late, the wrong track, dies after a load, or the game freezes at a track change | **pcfx-audio §2**, `examples/cdda-libgamefx/`, `examples/cdda-lowlevel/` |
 | Need real working CD-DA/ADPCM/VDC/KING/microcode code, not only concepts | **pcfx-2d-code-examples** |
 | Running/screenshotting/measuring the program | **pcfx-emulator-testing** |
 | Need to see a screenshot, or need art from the user | **pcfx-vision-assets** |
@@ -186,7 +187,7 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | `pcfx-frame-timing` | raster double-read bug, vblank window, 60/N, timer IRQ | |
 | `pcfx-input` | FX-Pad and mouse, button masks, edge detection, scripting | |
 | `pcfx-backup-saves` | BackupRAM (`/SRAM`) and FX-BMP (`/CARD`) saves via `<pcfx/filesys.h>`: mandatory per-game root directory, PC-FX FAT entry format, save/load template, `.srm` verification | |
-| `pcfx-audio` | KING ADPCM, streaming stereo ADPCM rings, PSG, CD-DA, KRAM contention | `tools/rainbow/king_adpcm_beam.c`, `king_adpcm_enc.c` |
+| `pcfx-audio` | KING ADPCM, streaming stereo ADPCM rings, PSG, CD-DA, KRAM contention | `examples/cdda-libgamefx/`, `examples/cdda-lowlevel/`, `tools/rainbow/king_adpcm_beam.c`, `king_adpcm_enc.c` |
 | `pcfx-2d-code-examples` | Copy-pasteable CD-DA/ADPCM, VDC 16-colour and 256-colour dual-VDC, KING scrolling, and microcode examples from working projects | |
 | `pcfx-rainbow` | HuC6271 RAINBOW video: templates, stream format, still-image, PCFV and RMV2 movie authoring, the 256×448/480i Mode 2 Form 2 movie player (`Rainbow_Play`/`Rainbow_Service`), per-field re-arm, scrolling, layer mix, emulator gates | `tools/rainbow/`, `examples/rainbow-still/`, `examples/rainbow-movie/` |
 | `pcfx-liberis-port` | liberis → libpcfx mapping, non-equivalent calls (VDC CR, KRAM pages, SCSI teardown), header collisions, baseline-first porting | |

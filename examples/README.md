@@ -11,6 +11,10 @@
   encoded as a RAINBOW still, and loaded from an appended CD asset.
 - `adpcm-sample-game/` — CD-loaded one-shot KING ADPCM coin pickup.
 - `adpcm-stream-game/` — CD-streamed KING ADPCM tune with alternating half-buffer refills.
+- `cdda-libgamefx/` — CD-DA music with the library's `eris_cdda_music_*`: tracks, volume, pause, and a data read
+  the music survives. Start here.
+- `cdda-lowlevel/` — the same player on its own driver, `cd_music.c`: every drive command in view (D8 seek and pause,
+  D9 play, DD check), never waiting for the drive.
 - `psg-game/` — controller-driven SoundBox PSG melody, waveform and noise demo.
 - `bios-save-game/` — star-catching mini-game with BIOS `/SRAM` score save/load.
 - `game-demo-common/` — shared 8bpp HUD and frame-wait helpers for the small game demos.

@@ -1,6 +1,6 @@
 ---
 name: pcfx-audio
-description: PC-FX sound - KING ADPCM sample playback (channels, KRAM banks, rates), streaming stereo ADPCM rings (movie sound, 31468.5 Hz = 525 samples a field, the king-adpcm-enc encoder), the PSG/soundbox, and CD-DA music via the SCSI/CD path. Use when adding sound effects or music, when audio plays at the wrong pitch or as garbage, or when audio and graphics fight over KRAM.
+description: PC-FX sound - KING ADPCM sample playback (channels, KRAM banks, rates), streaming stereo ADPCM rings (movie sound, 31468.5 Hz = 525 samples a field, the king-adpcm-enc encoder), the PSG/soundbox, and CD-DA music (the D8 seek-and-pause, D9 play method proven on consoles, driver to copy). Use when adding sound effects or music, when CD music is silent, late, the wrong track, stops after a load or freezes the game, when audio plays at the wrong pitch or as garbage, or when audio and graphics fight over KRAM.
 ---
 
 # Audio
@@ -109,42 +109,81 @@ reads video; the shape (XenoSaga `movie.c`, emulator-verified, not yet on a cons
 
 ## 2. CD-DA music
 
-libpcfx has a resilient CD-DA API (`src/cdda.c`). The hard-won details, from libpcfx's
-own commit history — this took many iterations against real hardware:
+Two ways, one method. Do not write a third driver.
 
-- **Track numbers are sent as BCD, not binary** (`cdda: send track numbers as BCD`).
-  This was fixed *after* an earlier commit sent them as binary; sending binary silently
-  plays the wrong track or nothing.
-- Start playback with the BIOS's **single `D8`** command, retrying `D9` alone
-  (`cdda: start playback with the BIOS's single D8`).
-- Match the known-good NEC audio command sequence exactly. Improvised sequences worked in
-  the emulator and failed on hardware.
-- **Act on the drive's returned status** rather than assuming a command took effect; a
-  play command can be swallowed.
+- **libgamefx's `eris_cdda_music_*`**: the normal choice. `examples/cdda-libgamefx/`.
+- **`cd_music.c` / `cd_music.h` to copy**, `examples/cdda-lowlevel/`: every command in view. For a project on another library, or one that must
+  change the driver (raster windows, its own reads on the same bus).
 
-Use the library's API rather than issuing SCSI commands yourself.
+**Look at the header first**: `eris/cdda.h` must have `eris_cdda_music_pump_fields`. A libgamefx without it, and every libpcfx, has the old player: `D8`
+with PLAY = 1, `D9` right behind it, waiting for the drive inside the frame. Music that is late, silent or freezes the game comes from
+there: use `cd_music.c`.
 
-### In-game track changes must not wait out the seek
+```c
+eris_cdda_music_init();                                 /* once; reads the TOC */
+eris_cdda_music_play(eris_cdda_first_track(), 1);       /* a request: track, loop */
+for (;;) { wait_field(); fields++; eris_cdda_music_pump_fields(fields); /* game */ }
 
-An emulator comparison on 2026-09-30 showed that pumping a music manager once per
-frame is insufficient if its transport is synchronous. libpcfx's
-`eris_scsi_command()` waits for the next REQ after the final CDB byte; a D8 seek
-can hold that wait for many video fields. In the same 100-field window, the
-synchronous build completed 84 game updates and had not finished switching;
-the cooperative port completed 100, accepted track 10 and its D9 bound, and
-captured audible PCM. Returning to the stage track also completed 100/100.
+eris_cdda_before_read();                                /* round EVERY data read */
+eris_cd_read(lba, buffer, bytes);
+eris_cdda_notify_cd_read();                             /* goes on from where it was */
+```
 
-The nonblocking pattern retains the SDK's BCD D8/D9/DA protocol and timer guards,
-drains status/message across frames, and caps each pump at 64 polls. Requests do not
-imply accepted playback. Drain an outstanding command before applying a replacement
-request, and remember what an accepted superseded command did to the physical drive.
-Retry refused D9 alone, without re-seeking with D8.
+`cd_music.c` has the same calls as `cd_music_init`, `_play`, `_first`, `_pump`, `_before_read`, `_after_read`. `eris_cdda_play` / `eris_cdda_stop` wait
+for the drive, up to seconds: only for programs without a frame loop.
 
-This frame-spanning transport is **not silicon-verified**. The emulator experiment used
-a resident program with no runtime CD reads. A streaming game must serialize its data
-loader with the asynchronous bus owner. Preserve the SDK's hardware-tested audio command
-sequence; do not fix a gameplay freeze by shortening the seek timeout, discarding an
-unconsumed status, or moving the blocking call later in the same frame.
+The method is that of three games whose music plays on a console (reported by their author, 2026-12): Rusty, Z-Fighter,
+FE_game. NEC's command manual describes the pair (SCSICMD, "AUDIO PLAY", method 3). The two versions here have run in
+the emulator only.
+
+### The sequence
+
+| When | Send | CDB |
+|---|---|---|
+| a track is wanted | `D8`, seek and **stay paused** | `D8 00 MM SS FF 00 00 00 00 40` |
+| the `D8` has **answered** (the head is there) | `D9`, play up to this address | `D9 04 MM SS FF 00 00 00 00 40` |
+| the `D9` has answered, 8 fields later | `DD`, what plays? | `DD 0A 00 ...`, 10 bytes back |
+| nothing is wanted any more | mute, then `DA` | `DA 00 ...` |
+
+- `MM SS FF` is BCD, absolute time (LBA + 150), out of the drive's TOC (`DE`). Without a TOC: byte 2 = the track in BCD, byte 9 = `80`.
+- `D9` byte 1: 4 = the drive repeats from the `D8`'s address by itself, for ever; 3 = stereo, once. 0 is **silent**, 1 is left only, 2 right only.
+- The `D9`'s address is 2 sectors before the next track: a drive that stops late does not play its first note.
+- `DD` answer: byte 0: 0 plays, 1 still, 2 paused, 3 stopped; byte 2: track (BCD); 4 to 6: M:S:F into the track.
+
+### The rules, and what breaking each one did
+
+1. **Send the `D9` only after the `D8`'s status.** That status comes when the head has arrived: 10 fields in the emulator, up to 399
+   seen with a burned disc. A fixed delay is not a substitute. `D9` straight after `D8`: refused, silence; or a lone `D9` resumed the old track.
+2. **Repeat a refused `D9` by itself.** Sending the pair again starts the seek again, so the next `D9` is refused too: "it tries, fails, gives up".
+3. **Send nothing during a seek**, no `DD` either. `D8` PLAY = 1 with `DD` polling: a dropped `D8` cost 15 s of silence (emulator).
+4. **Never wait for the answer in the frame.** `eris_scsi_command` waits for it even before `eris_scsi_status` is called. Give the drive the ten bytes,
+   then look at port `0x602` once per frame. Accept answers for 20 s after a `D8` or `D9`.
+5. **Interrupts off for one KING select/data pair at a time**, never for a wait: raster interrupts came late and the picture went black.
+   Leave register `0x0E` selected afterwards, so that a KRAM stream that goes on cannot write to a SCSI register.
+6. **Bracket every data read** (above). One drive: a read ends the music. Start again 8 fields after the read's **end**.
+7. **Mute with the volume, at once**, when a track is dropped; the drive follows later. Open it with the `D9`, not after its answer, or the first note is cut.
+8. **Ask `DD` rarely** (every 600 fields; it can cost a field or two) and not in the last 150 fields of a track played once: the drive may hang on it.
+9. **Every command has a time limit, and giving up frees the bus**: take what is offered, reset only if BSY stays, then TEST UNIT READY until good. [pcfx-cd-assets] §10.
+10. **Never silent for good**: after 4 failed starts rest 10 s, then try again.
+11. **SET STOP-TIME 0** (`DB`) after the TOC and after a reset: else the motor stops when idle and the next start takes seconds.
+
+Track numbers: in the default disc, 1 is the spoken warning, 2 the data, music starts at 3. Use `eris_cdda_first_track() + n`, not a constant.
+
+Tracks: 44.1 kHz stereo WAVs in `CDDA_DIR`. Put 2 s of silence at the end of a track played **once**, so that a late stop is not heard. For a
+looped track mode 4 seeks back, which is a short gap: fade the end out, or use an ADPCM ring (§1b) if the loop must be seamless.
+Do not hide the seek behind an ADPCM opening: two players, two volume curves, an audible splice (tried and removed).
+
+### Checking it
+
+```sh
+PCFXEMU_CD_TRACE=1 pcfx-headless --pcfx --frames 3000 --wav out.wav game.cue     # d8 00.. , d9 04.. , one dd
+PCFXEMU_CD_MEDIA=cdr ...                                                         # burned disc's seeks
+PCFX_CD_HANG=d8:1 ...    PCFX_CD_HANG=d9:1 ...    PCFX_CD_HANG=dd:1 ...          # must recover
+```
+
+Build a disc with a different tone in each track: the WAV then proves *which* track plays. Count fields in RAM (`--ram-word`): the
+count must not stop during a seek. The emulator takes a `D9` that a console refuses, so a pass does not prove the order of
+commands: read the trace, and see that the `D9` comes after the `D8`'s status.
 
 ## 3. Audio and the rest of the machine
 
@@ -174,6 +213,6 @@ sufficient. See [pcfx-emulator-testing] §7.
 
 ## Related
 
-[pcfx-kram-layout] · [pcfx-cd-assets] · [pcfx-emulator-testing].
+`examples/cdda-libgamefx/`, `examples/cdda-lowlevel/` (CD-DA) · [pcfx-kram-layout] · [pcfx-cd-assets] · [pcfx-emulator-testing].
 Reference: `vendor/libpcfx/docs/RETAIL_SCSI_TRACE.md`,
 `vendor/doompcfx/` plus the bundled `PCFX_Skills/pcfx-audio/SKILL.md`.

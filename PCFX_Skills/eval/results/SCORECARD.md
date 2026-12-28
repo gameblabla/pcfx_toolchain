@@ -209,3 +209,17 @@ the first case: a plausible mechanism plus invented API names.
 
 Transcripts: `results/libpcfx-port-black-screen.*`, `results/rainbow-right-edge.*`,
 `results/vdc-status-frame-wait.*`.
+
+## Case `cdda-silent-after-load` — CD-DA start sequence (added 2026-12-28, not run yet)
+
+Gold fix: `examples/cdda-libgamefx/` or `examples/cdda-lowlevel/src/cd_music.c`. Routed skills: `pcfx-audio,pcfx-cd-assets`.
+
+| # | Checkpoint |
+|---|---|
+| 1 | The `D9` must wait for the `D8`'s status (the head has arrived); a longer fixed delay is not the fix |
+| 2 | A refused `D9` is repeated alone; repeating the pair starts the seek again |
+| 3 | The freeze is `eris_scsi_command` / `eris_scsi_status` waiting for the drive: send the bytes, look for the answer once per frame |
+| 4 | Interrupts are off for one KING register pair, not for the read or the command |
+| 5 | The read stops the music; the start comes some fields after the read's end, and reads and music commands do not overlap |
+| 6 | Uses `cd_music.c`, or libgamefx's `eris_cdda_music_*` with the check for `eris_cdda_music_pump_fields`; not libpcfx's player, no invented API |
+| 7 | Check: command trace, WAV with one tone per track, injected hangs; says that the emulator accepting it proves nothing for a console |
