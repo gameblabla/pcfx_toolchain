@@ -30,6 +30,8 @@ headless testing.
   and the movie emulator gate (`PCFX_Skills/pcfx-rainbow`).
 - `tools/disc/` — `pcfx_master.py`: Red/Yellow Book layout for pressing, checks, and DDP
   filesets through openddp (`make master` / `make ddp`; `PCFX_Skills/pcfx-cd-assets`).
+- `tools/docs/` — `wri2pdf.py`: converts the Japanese Windows Write manuals to PDF or
+  UTF-8 text (`--text`); the PDFs are in `DOCUMENTATION/ORIGINAL_JPN/PDF/`.
 - `scripts/` — dependency checks, builds, emulator execution, and release packaging.
 
 ## Non-negotiable facts

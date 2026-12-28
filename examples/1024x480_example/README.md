@@ -1,23 +1,21 @@
 # PC-FX 1024-clock / 480i mixed-layer test (source + binaries)
 
-This archive is **the standalone 1024×480 example**, not a new emulator release.
-It includes the PC-FX V810 homebrew source, image encoder, original supplied
-photograph, generated assets, bootable-format CUE/BIN image, V810 ELF and
-program binary, plus Linux x86-64 PCFXemu v15 binaries for testing.
+A 1024x480 mixed-layer still for the PC-FX: V810 source, image encoder, the original
+photograph and a reference screenshot.
 
-## Run the compiled example
+## Run it
 
-Keep `disc/tetsu_hires_480i.cue` and `disc/tetsu_hires_480i.bin` together.
-Point an existing PC-FX emulator/loader at the CUE file. For the included
-headless build, use your **own PC-FX BIOS** (not included):
+`disc/` holds a prebuilt CUE and its BIN files (not in git; `make cd` below builds the
+same set in `source/tetsu-hires-480i/build/`). Keep them together, and use the toolkit's
+own emulator with your **own PC-FX BIOS**:
 
-    emulator/linux-x86_64/pcfx-headless --help
+    ./scripts/run-headless.sh --pcfx --frames 1800 --screenshot build/1024.png \
+        examples/1024x480_example/disc/tetsu_hires_480i.cue
 
-Then invoke with the appropriate BIOS-directory and screenshot arguments
-for your environment. `pcfx-sdl3-ui` was compiled against an offscreen SDL3
-library and might need relinking or a desktop SDL3 install for normal windows.
-The emulator executables are Linux x86-64 only; the PC-FX homebrew disc itself
-is platform-independent.
+The even field (`tetsu_get_field()` = 0) carries rows 0, 2, 4.. and the odd field rows
+1, 3, 5.. (HuC6261 manual 2.6.2). A pcfxemu older than commit `9802a2d` puts the odd field
+on top and shows every pair of lines swapped; so does this example built before
+2026-12-28 in a current one.
 
 ## Build from source
 
@@ -28,9 +26,6 @@ The Makefile uses the toolkit's common rules (`scripts/pcfx-rules.mk`); set
     python3 -m pip install pillow numpy scipy
     make clean && make cd
     python3 tools/verify_assets.py build
-
-The original toolkit supplies `vendor/libpcfx`, `toolchain/v810-gcc`, and
-`toolchain/bin/pcfx-cdlink-large`. Those toolchain components are NOT bundled.
 
 `source/tetsu-hires-480i/README_original.md` documents the original project,
 including some historic test-status notes now superseded by the later v15 tests.
@@ -51,10 +46,8 @@ The included PNG is a digital emulator frame, not a real-console capture.
 
 ## Package notes
 
-- `disc/`: complete CUE/BIN PC-FX CD, playable without recompiling.
+- `disc/`: prebuilt CUE/BIN disc (ignored by git).
 - `source/`: original C program, assets, Python encoder, generated KRAM/VDC
   image data, ELF, linker map, and Makefile plumbing.
-- `emulator/`: optional current v15 headless and SDL3 Linux binaries,
-  PCFXemu license; no copyrighted BIOS.
 - `preview/`: 1024×480 emulator capture of the example.
-- `SHA256SUMS`: SHA-256 per included payload file.
+- `SHA256SUMS`: SHA-256 of the files kept in git.
