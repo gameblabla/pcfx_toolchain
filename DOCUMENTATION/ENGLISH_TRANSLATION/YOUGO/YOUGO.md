@@ -1,3 +1,8 @@
+> **LIKELY WRONG - TO BE REPLACED**
+>
+> This translation is not reliable. It has not been checked against the Japanese manual.
+> Use the Japanese original instead: `DOCUMENTATION/ORIGINAL_JPN/PDF/YOUGO.pdf`
+
 # PC-FXGA Authoring Software
 
 ## “GMAKER” Starter Kit (Ver. 1.0)
