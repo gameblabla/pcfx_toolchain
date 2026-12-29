@@ -174,14 +174,15 @@ def main():
     total = sum(d['cycles'] for d in fn.values()) or 1
 
     print('\nFunctions by cycles (a field = /%d; stall columns are cycles in the function; dram = page changes of loads (a fetch\'s are'
-          ' in fetch); ld-solo = loads not right after a load or mul/div, 1 clk each that clustering could save):' % fields)
-    hdr = '%-30s %9s %6s %7s %6s %7s %6s %8s %7s %6s %6s %7s' % ('function', 'cycles', '%', 'fetch', 'flag', 'ld-addr', 'dram', 'kram-st', 'kbus-w', 'ld-w', 'dramq', 'ld-solo')
+          ' in fetch); ld-solo = loads not right after a load or mul/div, 1 clk each that clustering could save;'
+          ' br-busy = 1 clk more at a taken branch after a load, store, port access or MUL):' % fields)
+    hdr = '%-30s %9s %6s %7s %6s %7s %6s %8s %7s %6s %6s %7s %7s' % ('function', 'cycles', '%', 'fetch', 'flag', 'ld-addr', 'dram', 'kram-st', 'kbus-w', 'ld-w', 'dramq', 'ld-solo', 'br-busy')
     if what:
         hdr += ' %10s %8s' % ('what-if', 'change')
     print(hdr)
     for n, d in sorted(fn.items(), key=lambda kv: -kv[1]['cycles'])[:a.top]:
-        l = '%-30s %9d %6.2f %7d %6d %7d %6d %8d %7d %6d %6d %7d' % (n[:30], d['cycles'], 100.0 * d['cycles'] / total, d['fetch'], d['flag'],
-                                                         d['agen'], d['dram_pen'], d['kram_stall'], d['kbus_wait'], d['ld_wait'], d['dram_queue'], d['ld_solo'])
+        l = '%-30s %9d %6.2f %7d %6d %7d %6d %8d %7d %6d %6d %7d %7d' % (n[:30], d['cycles'], 100.0 * d['cycles'] / total, d['fetch'], d['flag'],
+                                                         d['agen'], d['dram_pen'], d['kram_stall'], d['kbus_wait'], d['ld_wait'], d['dram_queue'], d['ld_solo'], d['br_busy'])
         if what:
             l += ' %10d %+8d' % (d['new_cycles'], d['new_cycles'] - d['cycles'])
         print(l)

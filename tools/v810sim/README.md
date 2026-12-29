@@ -28,8 +28,9 @@ python3 -I tools/v810sim/v810sim.py build/game.kt --elf build/game.elf --annotat
 | **load-address wait** (AGEN) | **recomputed** from the writer timeline (`areg`, `wreg` per instruction) | a load/store whose base register was written by one of the last two instructions waits until that value is ready: 3 clk after an ALU writer ends, 4 after a load |
 | flag-use stall | trace | the emulator's `flags_ready` is not replayed; `--no-flag` removes it |
 | KING-bus waits (posted-write queue, KRAM latch, reads behind writes) | recomputed (a write's bus hold before KING sees it: trace) | `--latch`, `--latch-idle`, `--latch-add`, `--no-kwait` |
-| DRAM page change of a load | trace | pcfxemu also closes the open page at each display-line bus hold (`RAMHOLD`), which the replay does not model; the model's own answer is counted (`DRAM page model: ... differ`) |
-| DRAM write queue / turnaround | trace | |
+| DRAM page change of a load | trace (with `--uncached`: recomputed) | the model follows the display-line bus hold (`RAMHOLD`), which closes the page; where it differs from the trace is counted (`DRAM page model: ... differ`) |
+| DRAM write queue / turnaround | trace (with `--uncached`: recomputed) | two-deep posted store queue (core.c `RAM_Store`); differences are counted on the same line |
+| taken branch after a load, store, port access or MUL (`br-busy`) | recomputed | pcfxemu 3144214, console 2026-12-27: 1 clk more, cache on only; in the base cost, shown as its own column |
 
 The replay's open-page model feeds `--pages` (conflict attribution), where it is a diagnostic: its page-change count is not the
 trace's.
@@ -65,6 +66,20 @@ trace's.
   clears CHCW's ICE in its main loop, fields 1200..1203, 0 of 309,993 differ (all from RAM; 1,161 without the hold, 3 with
   an empty starting queue). Only the range itself runs cache-off; its callees stay cached. Not modelled: other code
   the CHCW write would need around it (stsr / or / and).
+
+## Status against pcfxemu 65ac648 (2026-12-29)
+
+pcfxemu's cache-off fetch, cache clears and branch clock changed after 2026-12-13 (d94f795, 47c1653, 1d5c9d1, aff5894, 3369b99, 3144214), and the
+cache-off model here no longer matched: 91,044 of 196,467 instructions of a RAM test differed. It now follows them: a sequential miss requests
+the next two words at once, a hit frees the bus, a fetch waits for the posted stores and a prefetch is dropped behind them, a load's or port read's second half does
+not prefetch, and the queue starts empty when the cache goes off. The header carries the state this needs (posted store, last DRAM cycle, branch
+clock: 1,344 bytes; older traces still load, with a few differences at their start).
+
+`tools/v810sim/test.sh` runs the checks (they need a BIOS):
+- identity exact, cache-off model 0 of 196,467 different; power-on fields 0..1 (BIOS ROM): 1 of 90,203;
+- 40 fields of a game, twice (5.7 M and 3.9 M instructions): exact, and the DRAM page and store queue models 0 different (3,102 and 1,335 loads before);
+- `--uncached` as a prediction: the test program recorded with the cache on, replayed cache-off, 5.50 clk an instruction; really cache-off 5.48.
+  Before 5.66, from a model that charged recorded waits which cache-off fetches change. Earlier `--try-uncached` figures below are from older models.
 
 ## Identity status (2026-12-13)
 

@@ -40,6 +40,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <stddef.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -60,6 +61,7 @@ typedef struct
 	uint32_t tag[128];
 	uint8_t valid[128][2];
 	uint32_t uq_addr; int32_t uq_len, uq_busfree, uq_ts[4];   /* since 2026-12-13 (hdr_bytes >= sizeof): the cache-off queue, times relative */
+	int32_t ram_rel[2], busy[2];     /* since 2026-12-29: last posted write's end, last DRAM cycle (relative); the taken-branch clk's state, its size */
 } kt_hdr_t;
 #pragma pack(push, 1)
 typedef struct { uint8_t type, op, nmem, fl; uint32_t pc, cyc; uint16_t ic, unc, flag, bt2, agen; int8_t areg, wreg; } kt_ins_t;
@@ -79,11 +81,13 @@ typedef struct
 
 /* ---- per-address statistics ---- */
 #define RAMSZ 0x200000u
+#define HAS(field) (H->hdr_bytes >= offsetof(kt_hdr_t, field) + sizeof(H->field))
+#define RAM_WRITE_CLK 2                /* core.c: a posted store's DRAM cycle, + 3 for a page change */
 #define BURST_GAP 256                 /* a KRAM write this long after the previous one starts a burst: not counted in gap / idle */
 #define NSLOT (RAMSZ / 2 + 1)          /* one per halfword of RAM, the last for everything outside RAM */
 typedef struct
 {
-	uint64_t cnt, cyc, fetch, flag, kstall, iowait, ldw, pen, dramq, kw, kgap, kslack, kblock, kdrain, kbw, kburst, ldsolo, agen;
+	uint64_t cnt, cyc, fetch, flag, kstall, iowait, ldw, pen, dramq, kw, kgap, kslack, kblock, kdrain, kbw, kburst, ldsolo, agen, brbusy, mul;
 } stat_t;
 static inline uint32_t slot_of(uint32_t pc) { return pc < RAMSZ ? pc >> 1 : NSLOT - 1; }
 
@@ -93,8 +97,8 @@ typedef struct
 	uint64_t total, idle, insns, fields;
 	uint64_t fetch, flag, kstall, kbwait, krwait, drainw, ldw, pen, dramq, refills, uncw, kw, kbw, agen, agen_n;
 	uint64_t gap_hist[66], stall_hist[34];
-	uint64_t mism, mism_fetch, mism_agen, mism_pen, mism_mem[8];
-	uint64_t unc_entries, cache_clears, wpen, ldsolo, unc_chk, unc_chk_ram, mism_unc;
+	uint64_t mism, mism_fetch, mism_agen, mism_pen, mism_turn, mism_mem[8];
+	uint64_t unc_entries, cache_clears, wpen, ldsolo, brbusy, unc_chk, unc_chk_ram, mism_unc;
 } run_t;
 
 static const uint8_t *T; static size_t TN; static const kt_hdr_t *H;
@@ -145,7 +149,7 @@ static void replay(const cfg_t *c, run_t *R, int identity)
 	int prev_unc = 0, prev_o6 = -1;
 	/* the cache-off prefetch queue (pcfxemu v810_unc_qaddr / _qlen / _qts / _busfree): from the header, or empty (older traces) */
 	uint32_t uq_addr = ~0u; int uq_len = 0; int64_t uq_ts[4] = { 0, 0, 0, 0 }, uq_busfree = -(1LL << 40);
-	if(H->hdr_bytes >= sizeof(kt_hdr_t))
+	if(HAS(uq_ts))
 	{
 		uq_addr = H->uq_addr; uq_len = H->uq_len; uq_busfree = H->uq_busfree;
 		for(int i = 0; i < 4; i++) uq_ts[i] = H->uq_ts[i];
@@ -158,6 +162,20 @@ static void replay(const cfg_t *c, run_t *R, int identity)
 	const int HB_ON = (H->rsv[1] >> 31) & 1, HB_W = H->rsv[1] & 0xFF, HB_MASK = (H->rsv[1] >> 8) & 0xFFF, HB_CLOSE = (H->rsv[1] >> 20) & 1;
 	const int64_t HB_PH = H->rsv[0];
 	int64_t ram_last = -(1LL << 40);
+	/* when the last posted store leaves the DRAM (RAM_WrDone): a cache-off fetch waits for it, the prefetch does not start before it */
+	int64_t wr_done = -(1LL << 40);
+	/* a taken branch costs FIT_BUSY more if a load, store, port access or MUL ran since the last taken one, cache on (V810_BUSY_CLK) */
+	int64_t wr_prev = -(1LL << 40); int wr_prev_w = 0, wr_done_w = 0;      /* the store before the last one: the queue is two deep */
+	int busy = 0, FIT_BUSY = 1, was_cached = 0;
+	if(HAS(busy)) { wr_done = H->ram_rel[0]; ram_last = H->ram_rel[1]; busy = H->busy[0]; FIT_BUSY = H->busy[1]; }
+	/* DRAM cycle at x: moved past the hold if `held`, and the page closes if a hold began since the last cycle */
+	#define DRAM_AT(x_, held_) ({ int64_t d_ = (x_); \
+		if(HB_ON && HB_W > 0) { int64_t in_ = (HB_PH + d_) % 1365; if(in_ < 0) in_ += 1365; \
+			int64_t h_ = d_; if(in_ < HB_W) { h_ += HB_W - in_; in_ = HB_W; } \
+			const int64_t hs_ = h_ - in_; \
+			if(held_) d_ = h_; \
+			if(HB_CLOSE && ram_last < hs_) lpa = 1; } \
+		ram_last = d_; d_; })
 
 	size_t p = H->hdr_bytes;
 	while(p < TN)
@@ -182,6 +200,9 @@ static void replay(const cfg_t *c, run_t *R, int identity)
 
 		if(c->nunc && unc_here != prev_unc && (r->fl & 1)) { toggle = c->unc_toggle; R->unc_entries += unc_here; }
 		prev_unc = unc_here;
+
+		if(!cache_on && was_cached) unc_word = ~0u;      /* the cache was on until here: the queue starts empty */
+		was_cached = cache_on;
 
 		/* instruction fetch: the first halfword, then (32-bit formats) the second, as V810_RDOP does */
 		if(bt2) { bt2 = 0; if(irq ? r->bt2 : (o6 >= 0x28)) fetch_m++; }
@@ -224,22 +245,19 @@ static void replay(const cfg_t *c, run_t *R, int identity)
 				const int64_t ts0 = ts;
 				/* one fetch word at tt_ (V810_FILLWORD): RAM pays RAMHOLD, then the page change; ROM its waits. Returns the word's end */
 				#define FILLAT(tt_, x_) ({ int64_t f_ = (tt_); \
-					if((x_) < RAMSZ) { \
-						if(HB_ON && HB_W > 0) { int64_t in_ = (HB_PH + f_) % 1365; if(in_ < 0) in_ += 1365; \
-							int64_t h_ = f_; if(in_ < HB_W) { h_ += HB_W - in_; in_ = HB_W; } \
-							if(HB_MASK & 8) { f_ = h_; } \
-							if(HB_CLOSE && ram_last < h_ - in_) { lpa = 1; } \
-							ram_last = f_; } \
-						if(((x_) & ~2047u) != lpa) f_ += 3; \
-					} else f_ += 1 + 2 * ROMW; \
+					if((x_) < RAMSZ) { if(f_ < wr_done) f_ = wr_done; f_ = DRAM_AT(f_, HB_MASK & 8); if(((x_) & ~2047u) != lpa) f_ += 3; } \
+					else f_ += 1 + 2 * ROMW; \
 					f_ + 2; })
-				if(unc_word == ~0u) uq_len = 0;
+				if(unc_word == ~0u) { uq_len = 0; uq_addr = ~0u; }
 				if(uq_len > 0 && bus_data == 0)
 				{
-					while(uq_len < 4 && uq_busfree <= ts)
+					/* the second half of a load or port read: its data cycle has the bus */
+					const int is_ld = h == 1 && (a & 2) && uq_addr == wa && !irq && (o6 == 0x30 || o6 == 0x31 || o6 == 0x33 || o6 == 0x38 || o6 == 0x39 || o6 == 0x3B);
+					while(!is_ld && uq_len < 4 && uq_busfree <= ts)
 					{
 						const uint32_t pa = uq_addr + 4u * (uint32_t)uq_len;
 						if(pa >= RAMSZ && pa < 0xFFF00000u) break;
+						if(pa < RAMSZ && uq_busfree < wr_done) break;      /* a posted store first: this prefetch is dropped */
 						const int64_t tt = FILLAT(uq_busfree, pa);
 						if(pa < RAMSZ) PG_OPEN(pc, 0, pa)
 						uq_ts[uq_len++] = tt; uq_busfree = tt;
@@ -253,9 +271,11 @@ static void replay(const cfg_t *c, run_t *R, int identity)
 					for(int j = idx; j < uq_len; j++) uq_ts[j - idx] = uq_ts[j];
 					uq_addr = wa; uq_len -= idx;
 					if(uq_ts[0] > ts) ts = uq_ts[0];
+					bus_data = 0;
 				}
 				else
 				{
+					const int seq = uq_len > 0 && wa == uq_addr + 4u * (uint32_t)uq_len;
 					int64_t tt = ts > uq_busfree ? ts : uq_busfree;
 					if(bus_data) tt += UNC[bus_data];
 					tt = FILLAT(tt, wa);
@@ -263,6 +283,14 @@ static void replay(const cfg_t *c, run_t *R, int identity)
 					uq_addr = wa; uq_ts[0] = tt; uq_len = 1; uq_busfree = tt;
 					if(tt > ts) ts = tt;
 					bus_data = 0; R->uncw++;
+					while(seq && uq_len < 3)       /* code that runs on: the next two words are requested at once */
+					{
+						const uint32_t pa = wa + 4u * (uint32_t)uq_len;
+						if(pa >= RAMSZ && pa < 0xFFF00000u) break;
+						tt = FILLAT(tt, pa);
+						if(pa < RAMSZ) PG_OPEN(pc, 0, pa)
+						uq_ts[uq_len++] = tt; uq_busfree = tt;
+					}
 				}
 				#undef FILLAT
 				unc_word = wa;
@@ -295,6 +323,11 @@ static void replay(const cfg_t *c, run_t *R, int identity)
 
 		/* flag stall */
 		int64_t flag = r->flag;
+		if(use_model && flag && fetch > fetch_rec)     /* the reader's own slower fetch passes the time the flags take */
+		{
+			const int64_t less = fetch - fetch_rec < flag ? fetch - fetch_rec : flag;
+			flag -= less; cost -= less;
+		}
 		if(flag && c->nnofl && (c->nofl[0].lo == 0 && c->nofl[0].hi == 0xFFFFFFFFu ? 1 : in_ranges(c->nofl, c->nnofl, pc))) { cost -= flag; flag = 0; }
 
 		/* data accesses */
@@ -313,22 +346,41 @@ static void replay(const cfg_t *c, run_t *R, int identity)
 			 case KT_RAMR:
 			 {
 				int64_t lw = 0, pn = 0;
-				const int64_t tl = ta + a->turn;
+				/* the turnaround behind a posted store, and (below) the page change: the model's when a --uncached range moves the
+				 * fetches, which open pages and delay stores, else the trace's */
+				int64_t turn = a->addr < 0x1000000u && ta < wr_done ? wr_done + 2 - ta : 0;
+				if(turn != a->turn) R->mism_turn++;
+				if(!c->nunc) turn = a->turn;
+				const int64_t tl = ta + turn;
 				if(LDDRAIN) { const int64_t dr = busy_until > tl ? busy_until - tl : 0; if(dr) lw = dr + LDDRAIN - 1; }
 				else if(LDWIN >= 0 && tl - wr_issued <= LDWIN) { const int64_t dr = (busy_until > tl ? busy_until - tl : 0) + LDADJ; if(dr > 0) lw = dr; }
 				if(c->no_kwait) lw = 0;
 				/* the DRAM page change: the trace's (pcfxemu also closes the open page at each bus hold, RAMHOLD, which the replay
 				 * does not model: the model's own answer is counted in mism_pen). The access then opens its page, as the emulator does */
-				if(a->addr < 0x1000000u) { if(((a->addr & ~2047u) != lpa ? 3 : 0) != a->pen) R->mism_pen++; pn = a->pen; PG_OPEN(pc, 1, a->addr) ram_last = ta; }
-				d = (lw - a->ldw) + (pn - a->pen);
+				if(a->addr < 0x1000000u) { DRAM_AT(tl, HB_MASK & 1); if(((a->addr & ~2047u) != lpa ? 3 : 0) != a->pen) R->mism_pen++; pn = c->nunc ? ((a->addr & ~2047u) != lpa ? 3 : 0) : a->pen; PG_OPEN(pc, 1, a->addr) }
+				d = (lw - a->ldw) + (pn - a->pen) + (turn - a->turn);
 				if(identity && d) mbad = kind;
-				ldws += lw; pens += pn; dq += a->turn;
+				ldws += lw; pens += pn; dq += turn;
 				bus_data = 1;
 				break;
 			 }
 			 case KT_RAMW:
-				if(a->addr < 0x1000000u) { PG_OPEN(pc, 2, a->addr) ram_last = ta; }
-				dq += a->stq; R->wpen += a->pen;
+				if(a->addr < 0x1000000u)
+				{
+					const int word = a->size == 4;
+					int64_t stq = ta < wr_prev ? wr_prev + !(wr_prev_w && word) - ta : 0;
+					if(stq != a->stq) R->mism_turn++;
+					if(!c->nunc) stq = a->stq;
+					d = stq - a->stq;
+					/* the CPU goes on; the store's own cycle starts then, or behind the one before */
+					const int64_t te = ta + a->cost + d, ws = DRAM_AT(te > wr_done ? te : wr_done, HB_MASK & 4);
+					wr_prev = wr_done; wr_prev_w = wr_done_w;
+					wr_done = ws + RAM_WRITE_CLK + ((a->addr & ~2047u) != lpa ? 3 : 0); wr_done_w = word;
+					PG_OPEN(pc, 2, a->addr)
+					dq += stq;
+				}
+				else dq += a->stq;
+				R->wpen += a->pen;
 				bus_data = 1;
 				break;
 			 case KT_KBUSW:
@@ -417,15 +469,20 @@ static void replay(const cfg_t *c, run_t *R, int identity)
 			dm += d;
 		}
 
+		int brb = 0;
+		if(o6 == 0x08 || o6 == 0x0A || (!irq && o6 >= 0x30 && o6 != 0x32 && o6 != 0x36 && o6 != 0x3A && o6 != 0x3E)) busy = 1;
 		/* a taken branch: the next instruction is not the following one */
 		if(!irq && ((o6 >= 0x20 && o6 <= 0x27) || o6 == 0x06 || o6 == 0x2A || o6 == 0x2B) && have_next && next_pc != pc + len)
 		{
+			if(busy && (r->fl & 1)) { if(cache_on) brb = FIT_BUSY; else cost -= FIT_BUSY; }
+			busy = 0;
 			if(cache_on) bt2 = (next_pc & 2) != 0;
 			else { unc_word = ~0u; if(use_model) { fetch_m += UNC_BR; fetch += UNC_BR; } }
 		}
 
 		/* code the emulator itself ran cache-off (outside --uncached ranges): the queue model against the recorded fetch clk */
-		if(!(r->fl & 1) && !unc_here)
+		/* (not the instruction that leaves the queue's last word after CHCW turned the cache on: part of its fetch is the cache's) */
+		if(!(r->fl & 1) && !unc_here && !r->ic)
 		{
 			int64_t fm = fetch_m;
 			if(!irq && ((o6 >= 0x20 && o6 <= 0x27) || o6 == 0x06 || o6 == 0x2A || o6 == 0x2B) && have_next && next_pc != pc + len) fm += UNC_BR;
@@ -453,6 +510,7 @@ static void replay(const cfg_t *c, run_t *R, int identity)
 		s->cnt++; s->cyc += (uint64_t)cost; s->fetch += (uint64_t)fetch; s->flag += (uint64_t)flag; s->agen += (uint64_t)agen;
 		s->kstall += (uint64_t)kst; s->iowait += (uint64_t)iow; s->ldw += (uint64_t)ldws; s->pen += (uint64_t)pens; s->dramq += (uint64_t)dq;
 		s->kw += (uint64_t)kw; s->kgap += (uint64_t)kgap; s->kslack += (uint64_t)kslack; s->kblock += (uint64_t)kblock; s->kdrain += (uint64_t)kdrain;
+		s->brbusy += (uint64_t)brb; R->brbusy += (uint64_t)brb; if(o6 == 0x08 || o6 == 0x0A) s->mul += (uint64_t)cost;
 		s->kbw += (uint64_t)kbw; s->kburst += (uint64_t)kburst;
 		if(kw && !kburst) { const int64_t g = kgap > 64 ? 65 : kgap; R->gap_hist[g < 0 ? 0 : g]++; R->stall_hist[kst > 32 ? 33 : kst]++; }
 		if(o6 == 0x1A && !irq) R->idle += (uint64_t)cost;      /* HALT: waiting for an interrupt */
@@ -488,7 +546,8 @@ static void summary(const char *name, const run_t *R)
 	printf("  fetch %llu (%llu refills, %llu cache-off words)  flag stalls %llu  KRAM-write stalls %llu (%llu writes)  other KING-bus waits %llu (%llu writes)\n",
 		(unsigned long long)R->fetch, (unsigned long long)R->refills, (unsigned long long)R->uncw, (unsigned long long)R->flag,
 		(unsigned long long)R->kstall, (unsigned long long)R->kw, (unsigned long long)R->kbwait, (unsigned long long)R->kbw);
-	printf("  load-address waits %llu clk (on %llu loads and stores)\n", (unsigned long long)R->agen, (unsigned long long)R->agen_n);
+	printf("  load-address waits %llu clk (on %llu loads and stores)  taken branches after a load, store, port access or MUL %llu\n",
+		(unsigned long long)R->agen, (unsigned long long)R->agen_n, (unsigned long long)R->brbusy);
 	printf("  loads behind I/O writes %llu  DRAM page changes of loads %llu (of fetches: in fetch; of stores %llu, on the posted write)\n"
 	       "  DRAM write queue/turnaround %llu  cache clears %llu  loads not paired (after a non-load: 1 clk more each) %llu\n",
 		(unsigned long long)R->ldw, (unsigned long long)R->pen, (unsigned long long)R->wpen, (unsigned long long)R->dramq, (unsigned long long)R->cache_clears, (unsigned long long)R->ldsolo);
@@ -570,8 +629,8 @@ int main(int argc, char **argv)
 		(unsigned long long)R0.mism_mem[KT_KBUSR], (unsigned long long)R0.mism_mem[KT_OTHR]);
 	printf("load-address wait model: %llu of %llu loads and stores differ from the trace's (the replay's writer timeline vs the emulator's)\n",
 		(unsigned long long)R0.mism_agen, (unsigned long long)R0.agen_n);
-	printf("DRAM page model: %llu loads' page changes differ from the open-page model (the trace's are used; bus holds close the page)\n",
-		(unsigned long long)R0.mism_pen);
+	printf("DRAM page model: %llu loads' page changes differ from the open-page model (the trace's are used, the model's with --uncached); store queue and turnaround: %llu differ\n",
+		(unsigned long long)R0.mism_pen, (unsigned long long)R0.mism_turn);
 	if(R0.unc_chk) printf("cache-off fetch model (prefetch queue): %llu of %llu instructions the emulator ran cache-off (%llu from RAM) differ from the trace's fetch clk\n",
 		(unsigned long long)R0.mism_unc, (unsigned long long)R0.unc_chk, (unsigned long long)R0.unc_chk_ram);
 	summary("trace", &R0);
@@ -598,17 +657,17 @@ int main(int argc, char **argv)
 	{
 		FILE *f = fopen(csv, "w");
 		if(!f) { perror(csv); return 1; }
-		fprintf(f, "pc,count,cycles,fetch,flag,kram_stall,kbus_wait,ld_wait,dram_pen,dram_queue,kram_writes,kram_gap,kram_slack,kram_block,kram_drain,kbus_writes,kram_bursts,ld_solo,agen%s\n",
+		fprintf(f, "pc,count,cycles,fetch,flag,kram_stall,kbus_wait,ld_wait,dram_pen,dram_queue,kram_writes,kram_gap,kram_slack,kram_block,kram_drain,kbus_writes,kram_bursts,ld_solo,agen,br_busy,mul%s\n",
 			what ? ",new_cycles,new_fetch,new_kram_stall,new_kbus_wait" : "");
 		for(uint32_t i = 0; i < NSLOT; i++)
 		{
 			const stat_t *s = &R0.s[i];
 			if(!s->cnt) continue;
-			fprintf(f, "%s%06x,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu", i == NSLOT - 1 ? "-" : "0x", i == NSLOT - 1 ? 0 : i * 2,
+			fprintf(f, "%s%06x,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu", i == NSLOT - 1 ? "-" : "0x", i == NSLOT - 1 ? 0 : i * 2,
 				(unsigned long long)s->cnt, (unsigned long long)s->cyc, (unsigned long long)s->fetch, (unsigned long long)s->flag,
 				(unsigned long long)s->kstall, (unsigned long long)s->iowait, (unsigned long long)s->ldw, (unsigned long long)s->pen,
 				(unsigned long long)s->dramq, (unsigned long long)s->kw, (unsigned long long)s->kgap, (unsigned long long)s->kslack,
-				(unsigned long long)s->kblock, (unsigned long long)s->kdrain, (unsigned long long)s->kbw, (unsigned long long)s->kburst, (unsigned long long)s->ldsolo, (unsigned long long)s->agen);
+				(unsigned long long)s->kblock, (unsigned long long)s->kdrain, (unsigned long long)s->kbw, (unsigned long long)s->kburst, (unsigned long long)s->ldsolo, (unsigned long long)s->agen, (unsigned long long)s->brbusy, (unsigned long long)s->mul);
 			if(what) { const stat_t *n = &R1.s[i]; fprintf(f, ",%llu,%llu,%llu,%llu", (unsigned long long)n->cyc, (unsigned long long)n->fetch, (unsigned long long)n->kstall, (unsigned long long)n->iowait); }
 			fprintf(f, "\n");
 		}
