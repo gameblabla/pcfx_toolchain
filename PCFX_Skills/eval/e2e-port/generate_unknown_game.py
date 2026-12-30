@@ -26,7 +26,11 @@ Traps deliberately baked into the synthetic game (matching common PC-98 -> PC-FX
 
 import argparse
 import json
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "pcfx-yuv-palette"))
+from rgb_to_yuv import rgb_to_yuv  # noqa: E402
 
 from PIL import Image, ImageDraw
 
@@ -74,18 +78,10 @@ COLOR_NAMES = [
 
 
 def rgb_to_y8u4v4(r: int, g: int, b: int, snap_neutral: bool = True) -> int:
-    """Match PCFX_Skills/pcfx-yuv-palette/rgb_to_yuv.py BT.601 packing."""
-    y = int(round(0.299 * r + 0.587 * g + 0.114 * b))
-    u = int(round((-0.14713 * r - 0.28886 * g + 0.436 * b) / 0.872 * 15.0 + 8.0))
-    v = int(round((0.615 * r - 0.51499 * g - 0.10001 * b) / 1.230 * 15.0 + 8.0))
-    # Clamp to valid HuC6261 ranges
-    y = max(0, min(255, y))
-    u = max(0, min(15, u))
-    v = max(0, min(15, v))
+    """The skill's own converter, with legal colours only."""
     if snap_neutral and max(r, g, b) - min(r, g, b) <= 24:
-        u = 8
-        v = 8
-    return (y << 8) | (u << 4) | v
+        return round(0.299 * r + 0.587 * g + 0.114 * b) << 8 | 0x88
+    return rgb_to_yuv(r, g, b, illegal=False)
 
 
 def encode_planar_4bpp(pixels: list[list[int]]) -> bytes:

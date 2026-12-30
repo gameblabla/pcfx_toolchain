@@ -17,181 +17,48 @@ remain in [pcfx-audio], [pcfx-vdc-tiles-sprites], [pcfx-king-framebuffer], and
 
 ## 1. CD-DA audio
 
-### Command/status layer: libpcfx
+Working code: `examples/cdda-libgamefx/` (the library's `eris_cdda_music_*`) and `examples/cdda-lowlevel/` (the same driver as two files to
+copy, `cd_music.c` and `cd_music.h`). Which one, and the rules behind them: [pcfx-audio] §2.
 
-`vendor/libpcfx/src/cdda.c` returns the drive status after consuming the SCSI status
-phase. It disables and restores the timer IRQ around the KING/SCSI sequence;
-that guard is part of the working implementation, not optional scaffolding.
+**Not** `vendor/libpcfx/src/cdda.c`: same function names, older player (`D8` PLAY = 1 with `D9` behind it, waits for the drive in the frame).
 
 ```c
-/* Source: vendor/libpcfx/src/cdda.c */
-static int cdda_issue(u8 *cdb)
+#include <eris/cd.h>
+#include <eris/cdda.h>      /* libgamefx, with eris_cdda_music_pump_fields */
+
+int main(void)
 {
-	u16 tcr = timer_read_control();
-	int st;
+    u32 fields = 0;
+    video_init();
+    if (eris_cdda_music_init() && eris_cdda_first_track())
+        eris_cdda_music_play(eris_cdda_first_track(), 1);   /* the disc's first music track, looped by the drive */
+    for (;;) {
+        wait_field();
+        eris_cdda_music_pump_fields(++fields);              /* one command, or one look for its answer */
+        game();
+    }
+}
 
-	if (tcr & 1)
-		timer_write_control(tcr & ~1);
-
-	eris_scsi_command(cdb, CDDA_CDB_LEN);
-
-	/* The drive ignores the second half of a D8/D9 pair that arrives too
-	 * soon after the first, so the fixed settle stays exactly as it is. */
-	cdda_wait();
-
-	st = (int)eris_scsi_status();
-
-	timer_write_control(tcr);
-	return (st >= 0) ? st : CDDA_ST_TIMEOUT;
+void load(u32 lba, u8 *to, u32 bytes)                       /* the only place that reads the disc */
+{
+    eris_cdda_before_read();
+    eris_cd_read(lba, to, bytes);
+    eris_cdda_notify_cd_read();
 }
 ```
 
-The command builder converts the track to BCD, and the status predicate treats
-only an explicit CHECK CONDITION or BUSY as refusal. A bounded handshake timeout
-does not prove that the drive rejected a command.
+The heart of the driver, from `cd_music.c`:
 
 ```c
-/* Source: vendor/libpcfx/src/cdda.c */
-static u8 cdda_track_bcd(u8 track)
-{
-	return (u8)(((track / 10u) << 4) | (track % 10u));
-}
-
-static int cdda_set_position(u8 op, u8 mode, u8 track)
-{
-	u8 cdb[CDDA_CDB_LEN];
-
-	cdda_zero_cdb(cdb);
-	cdb[0] = op;
-	cdb[1] = mode;
-	cdb[2] = cdda_track_bcd(track);
-	cdb[9] = CDDA_ADDR_TRACK;
-	return cdda_issue(cdb);
-}
-
-static int cdda_accepted(int st)
-{
-	return !(st == SCSI_STATUS_CHECK_CONDITION || st == SCSI_STATUS_BUSY);
-}
-```
-
-The public play/stop path is small enough to reuse directly. The end track is
-an exclusive end position, not necessarily the final audible track number.
-
-```c
-/* Source: vendor/libpcfx/src/cdda.c */
-int eris_cdda_play(u8 start_track, u8 end_track, u8 mode)
-{
-	int ok;
-
-	if (start_track == 0 || end_track == 0 ||
-	    start_track > 99 || end_track > 99) {
-		eris_cdda_stop();
-		return 0;
-	}
-
-	ok = cdda_start_at(start_track);
-	cdda_wait();
-	(void)cdda_end_at(end_track, mode);
-	return ok;
-}
-
-void eris_cdda_stop(void)
-{
-	u8 cdb[CDDA_CDB_LEN];
-
-	cdda_zero_cdb(cdb);
-	cdb[0] = CDDA_CMD_PAUSE;
-	(void)cdda_issue(cdb);
-
-	cdda_scsi_mode_idle();
-}
-```
-
-### Frame-safe manager and Doom usage
-
-The manager separates the desired track from the active track. It is initialized
-once, accepts play requests without issuing a bus command immediately, and is
-pumped once per frame after CD data reads have had time to settle.
-
-```c
-/* Source: vendor/libpcfx/src/cdda.c */
-void eris_cdda_music_init(void)
-{
-	cdda_music.desired_track  = CDDA_TRACK_NONE;
-	cdda_music.desired_loop   = CDDA_MODE_LOOP;
-	cdda_music.active_track   = CDDA_TRACK_NONE;
-	cdda_music.active_loop    = CDDA_MODE_LOOP;
-	cdda_music.volume         = CDDA_VOLUME_MAX;
-	cdda_music.applied_volume = 0;
-	cdda_music.paused         = 0;
-	cdda_music.stop_frames    = CDDA_SILENCE_STOP_FRAMES;
-	cdda_music.play_pending   = 0;
-	cdda_music.play_retries   = 0;
-	cdda_music.play_wait      = 0;
-	cdda_music.bound_pending  = 0;
-	cdda_music.bound_retries  = 0;
-	cdda_music.bound_wait     = 0;
-	cdda_music.quiet_frames   = 0;
-	cdda_music.active_seq     = 0;
-
-	eris_cdda_set_volume(0, 0);
-	eris_cdda_stop();
-
-	cdda_music.last_read_seq = eris_cdda_read_seq();
-}
-
-void eris_cdda_music_play(u8 track, int loop)
-{
-	u8 mode = loop ? CDDA_MODE_LOOP : CDDA_MODE_NORMAL;
-
-	if (cdda_music.desired_track == track &&
-	    cdda_music.desired_loop == mode && !cdda_music.paused)
-		return;
-
-	cdda_music.paused       = 0;
-	cdda_music.desired_track = track;
-	cdda_music.desired_loop  = mode;
-	if (track == CDDA_TRACK_NONE)
-		cdda_music.stop_frames = CDDA_SILENCE_STOP_FRAMES;
-}
-```
-
-The Doom port wires this manager into normal engine initialization and the
-per-frame loop:
-
-```c
-/* Source: vendor/doompcfx/platform/i_sound_pcfx.c */
-void I_InitSound(void)
-{
-	eris_cd_reset();
-	adpcm_reset();
-	adpcm_load_bank();
-	eris_cdda_music_init();
-}
-
-void pcfx_cdda_pump(void)
-{
-	eris_cdda_music_pump();
-}
-
-void I_PlaySong(int handle, int looping)
-{
-	eris_cdda_music_play(music_track_for(handle), looping);
-}
-```
-
-`src/i_video.c` calls `pcfx_cdda_pump()` from `I_StartFrame`, so the manager is
-serviced in title, menu, gameplay, and intermission states:
-
-```c
-/* Source: vendor/doompcfx/src/i_video.c */
-void I_StartFrame (void)
-{
-#ifdef __v810__
-    pcfx_cdda_pump();
-#endif
-}
+case CD_MUSIC_IDLE:                              /* D8: seek, stay paused */
+    m.state = CD_MUSIC_SEEKING;
+    audio(0xD8, 0, m.want, (s32)m.from);
+    break;
+/* SEEKING: only poll() until the drive answers; a good status makes it ARMED */
+case CD_MUSIC_ARMED:                             /* D9: play; refused = ARMED again 8 fields later, no new D8 */
+    m.state = CD_MUSIC_STARTING;
+    audio(0xD9, m.loops ? 4 : 3, m.want + 1, -2);
+    break;
 ```
 
 ## 2. ADPCM sound effects
@@ -283,7 +150,8 @@ static void adpcm_reset(void)
 ```
 
 The bank is loaded from CD straight into KRAM. `I_InitSound()` runs the reset,
-load, and CD-DA initialization in that order:
+load, and CD-DA initialization in that order (new code needs no `eris_cd_reset()`: no bus
+reset at boot):
 
 ```c
 /* Source: vendor/doompcfx/platform/i_sound_pcfx.c */

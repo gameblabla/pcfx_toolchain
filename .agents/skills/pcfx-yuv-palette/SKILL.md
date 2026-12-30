@@ -1,6 +1,6 @@
 ---
 name: pcfx-yuv-palette
-description: PC-FX colour - the HuC6261 Y8U4V4 YUV palette format, converting RGB art to it, the included rgb_to_yuv.py converter, palette layout across KING/VDC/RAINBOW layers, and when palette writes are safe. Use for any colour work, when hues come out wrong, when colours look muddy or grey, or when baking art assets.
+description: PC-FX colour - the HuC6261 Y8U4V4 YUV palette format, converting RGB art to it, the included rgb_to_yuv.py converter, legal colours by default (illegal ones, outside 0..255, smear on CRTs) and the ILLEGAL_COLORS option, palette layout across KING/VDC/RAINBOW layers, and when palette writes are safe. Use for any colour work, when hues come out wrong, when colours look muddy or grey, or when baking art assets.
 ---
 
 # Colour: the HuC6261 YUV palette
@@ -36,17 +36,51 @@ tetsu_set_palette( 2, 0x8088);  /* grey       */
 tetsu_set_palette( 3, 0xC088);  /* light grey */
 tetsu_set_palette( 4, 0xFF88);  /* white      */
 tetsu_set_palette( 5, 0x4C6F);  /* red        */
-tetsu_set_palette( 6, 0x257C);  /* dark red   */
-tetsu_set_palette( 7, 0x9531);  /* green      */
-tetsu_set_palette( 8, 0x4B55);  /* dark green */
+tetsu_set_palette( 6, 0x287C);  /* dark red   */
+tetsu_set_palette( 7, 0x9632);  /* green      */
+tetsu_set_palette( 8, 0x5555);  /* dark green */
 tetsu_set_palette( 9, 0x21F7);  /* blue       */
 tetsu_set_palette(10, 0x9AB6);  /* light blue */
-tetsu_set_palette(11, 0xE209);  /* yellow     */
-tetsu_set_palette(12, 0xA02C);  /* orange     */
-tetsu_set_palette(13, 0x6ADF);  /* magenta    */
-tetsu_set_palette(14, 0xB2B0);  /* cyan       */
+tetsu_set_palette(11, 0xE119);  /* yellow     */
+tetsu_set_palette(12, 0x9E3C);  /* orange     */
+tetsu_set_palette(13, 0x69DE);  /* magenta    */
+tetsu_set_palette(14, 0xB3A1);  /* cyan       */
 tetsu_set_palette(15, 0x636A);  /* brown      */
 ```
+
+## Legal colours: the default
+
+A word can say a red, green or blue outside 0..255: `0xFF8F` is red 412. An LCD, an upscaler and an emulator's
+screenshot clamp that. A console puts it into its video signal as it is, and **CRTs smear it over the dots to its right**
+(seen on two CRTs over S-Video: red 386 in a face ran over the black outline beside it, from the fade's last step on).
+
+`rgb_to_yuv.py` therefore returns only **legal** words, all three channels in 0..255. If the closest word is illegal it takes the
+closest legal one; a word that was legal already is not changed. About 1 colour in 11 changes, mostly dark
+saturated ones and pale tints near white. A strictly legal pale pink can turn cream or lavender.
+
+Illegal colours have to be asked for, and print a warning. **Only for a game that is meant for LCDs and upscalers**:
+
+```bash
+make ILLEGAL_COLORS=1                      # pcfx-rules.mk; ASSET_TARGETS are made again when it changes
+PCFX_ILLEGAL_COLORS=1 python3 my_tool.py   # every tool that calls rgb_to_yuv()
+python3 PCFX_Skills/pcfx-yuv-palette/rgb_to_yuv.py --illegal 255 245 240
+python3 PCFX_Skills/pcfx-yuv-palette/rgb_to_yuv.py --check 0xFF8F      # exit code 1: illegal, and the legal word
+```
+
+A generated file that is not in `ASSET_TARGETS` needs `$(COLORS_STAMP)` as a prerequisite.
+
+What the converter cannot see:
+
+- **Mixes made at run time.** A fade between two legal words rounds U and V and can end just outside. Bake fade steps through the
+  converter, or cut the brightness of each step to the range its U and V allow:
+  `Y >= -min(tint)`, `Y <= 255 - max(tint)`, where tint is what U and V add to red, green, blue (a 256-entry table by the low byte).
+- **Direct YUV** (KING 16M: 8-bit U and V shared by two dots). Averaging U and V over a hard edge makes illegal colours out of
+  legal ones: `legal_pair()`; `examples/1024x480_example` has it for numpy.
+- **RAINBOW.** Its DCT can overshoot a little, whatever the source.
+- **Cellophane** mixes colours in the chip.
+
+`pcfx-headless` looks at what is really shown ([pcfx-emulator-testing]). To let the *player* choose, ship the closest words
+(illegal ones included) and, when the option says CRT, put each word right once where it is loaded: never while it is on show.
 
 ## The conversion, and why it is a search
 

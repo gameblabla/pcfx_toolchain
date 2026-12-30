@@ -231,6 +231,18 @@ Environment variables of `pcfx-headless` (the emulator pinned in `vendor/pcfxemu
 Do at least: a hang at the first read after boot, one in the middle of a level load, one in the first music command, and one bad
 sector for each kind of file. Pass = the game goes on, or says what is wrong. First see the old code hang.
 
+## Illegal colours
+
+`pcfx-headless` reports on stderr the colours on screen whose red, green or blue is outside 0..255, which CRTs smear
+([pcfx-yuv-palette]): how many, the worst with its frame, place and layer, and those shown most. Picture and exit status
+stay as they are. **The BIOS's own boot animation has thousands of them** (first at about field 600), so every disc started from the BIOS is
+reported. Look at your program alone:
+
+```sh
+./scripts/run-headless.sh --pcfx --frames 1900 --state-out boot.st --ignore-illegal-colors game.cue
+./scripts/run-headless.sh --pcfx --state-in boot.st --frames 600 game.cue      # no "ILLEGAL COLORS" line: clean
+```
+
 ## Related
 
 [pcfx-bringup] to produce the disc · [pcfx-v810-performance] for what the numbers mean.

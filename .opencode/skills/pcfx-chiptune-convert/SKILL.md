@@ -129,8 +129,8 @@ The generated header contains `SFX_COUNT`, per-sound `start`/`end` word offsets,
   crackling and step-size runaway.
 - **Leaving a loop click:** always verify loop start/end at zero crossings or use
   `find-loop` on a 2+ loop capture.
-- **Reading CD-DA tracks by binary number instead of BCD:** use `libgamefx`/`libpcfx`'s
-  CD-DA API (`pcfx-audio §2`).
+- **Reading CD-DA tracks by binary number instead of BCD:** use libgamefx's
+  `eris_cdda_music_*` or `examples/cdda-lowlevel` (`pcfx-audio §2`), not libpcfx's player.
 - **Triggering CD reads from SFX/input paths:** rewinds active CD-DA music.
 
 ## Related

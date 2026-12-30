@@ -93,11 +93,26 @@ pictures = phases(choice)                    # KING's four pictures, or an error
 assert differing(choice, pictures) == 0
 ```
 
-For a tile set: solve each cell with its neighbours' touching dots fixed, go over all cells until nothing
-changes, and weight neighbours by how often the map has them so. Fit the cell's 15 VDC colours to the
+For a tile set, `solve_cells` solves each cell with its neighbours' touching dots given, goes over all cells until nothing
+changes, and weights neighbours by how often the map has them so:
+
+```python
+from phase_mix import solve_cells, cell_phases, cells_differing
+choice, reach = solve_cells(cost_vdc, cost_king, pairs, plain_left, clear_right)
+pictures = cell_phases(choice, reach)        # [cells, 4 phases, rows, 6]; reach: KING's last dot, in the next cell
+assert not cells_differing(choice, pictures, all_pairs)
+```
+
+- `pairs` must have **every** two cells that can stand side by side: the maps, a tile beside itself where an edge is repeated,
+  the drawn margins outside a room, tiles replaced at run time (and the variants that take their place), logged pairs.
+- `plain_left`: cells that can stand right of one KING draws nothing in (animated tiles, VDC-only tiles).
+  Their first dot must be the VDC's. `clear_right`: cells left of open sky.
+- KING writes cost time: add a small constant to `cost_king`, so that it is used only where it gains something.
+
+ Fit the cell's 15 VDC colours to the
 dots the VDC really shows, then solve again; alternate, keep the best. Store four KING pictures a cell.
 
-**Check the whole map, not the tiles.** Compose every map row tick by tick in all four phases and count the
+**Check the whole map, not the tiles**, and check the packed file, decoded again, not the solver's arrays. Compose every map row tick by tick in all four phases and count the
 ticks that differ from phase 0. The goal is **0**. Known values: 2.6% to 39% in art that visibly shimmered,
 0 after. Also log the cell pairs of the running game, for pairs that no map file has.
 **[console]** Both the fault and the fix: with art made by this rule the shimmer is gone on a real PC-FX (confirmed 2026-12-28).

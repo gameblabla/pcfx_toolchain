@@ -68,6 +68,7 @@ Also: you cannot stream data and play a CD-DA track at the same time — one dri
 - **Check that no stage reads the disc while CD-DA plays:** audit every stage script and
   transition path. Reading data during an active CD-DA track stops/rewinds the music;
   either preload during silent transitions/fades or switch that scene to ADPCM streaming.
+  Put `eris_cdda_before_read()` / `eris_cdda_notify_cd_read()` round every read ([pcfx-audio] §2): the music then goes on from where it was.
 
 ### Eliminating transition pauses (packing, co-location, read-ahead)
 

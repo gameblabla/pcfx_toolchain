@@ -84,6 +84,7 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | Tiles, sprites, scrolling, sprite order | **pcfx-vdc-tiles-sprites** |
 | RAINBOW background/sky/FMV, scrolling RAINBOW layer, RAINBOW stream looks wrong (right-side glitch, washed out, too large), black RAINBOW player, a movie that holds pictures or stutters | **pcfx-rainbow** (start from its §0 templates; movies §8) |
 | Colours wrong, muddy, grey; matching a PC version's palette or baking art | **pcfx-yuv-palette** plus **pcfx-2d-picture** for indexed-image mapping; use **pcfx-color-verification** to check the output numerically. |
+| Colours **smear or bleed to the right on a CRT** but look right on an LCD and in the emulator; the emulator warns of ILLEGAL COLORS | **pcfx-yuv-palette** ("Legal colours"), then **pcfx-emulator-testing** |
 | **Index 0 dark smoke/background transparent, or metallic greys tint olive/green** | **pcfx-yuv-palette** (remap index 0; snap neutral greys to `U4=V4=8`), then **pcfx-color-verification** |
 | **Foreground clouds/FX cut off gun barrel or wide ship/caption line** | **pcfx-vdc-tiles-sprites §7** (64/chip, 128 total, per-scanline limits; prioritize actors over decorative FX) |
 | Full-screen fade or title transition is slow, or startup shows garbage | **pcfx-palette-transitions** plus **pcfx-frame-timing** and **pcfx-king-framebuffer**; check display initialization and KRAM address units. |
@@ -181,7 +182,7 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | `pcfx-king-framebuffer` | BG0 256-colour bitmap, KRAM layout, double buffering | |
 | `pcfx-2d-picture` | Still-picture route selection, KING 2/4/8bpp and direct-YUV formats, 512-entry palette offsets, VDC 16-color groups | |
 | `pcfx-vdc-tiles-sprites` | the two HuC6270s, BAT, SAT, scrolling, layering | |
-| `pcfx-yuv-palette` | HuC6261 Y8U4V4, RGB conversion, palette layout | `rgb_to_yuv.py` |
+| `pcfx-yuv-palette` | HuC6261 Y8U4V4, RGB conversion, legal colours (the default) and `ILLEGAL_COLORS`, palette layout | `rgb_to_yuv.py` |
 | `pcfx-palette-transitions` | Static indexed-screen fades, blanking-safe palette updates, startup order, and a 60 Hz example | `examples/palette-fade` |
 | `pcfx-color-verification` | numeric proof of on-screen colour vs. intended palette word; names wrong-colour-format bugs (RGB332/RGB555/RGB444 vs. real YUV) | `check_palette_reference.py` |
 | `pcfx-frame-timing` | raster double-read bug, vblank window, 60/N, timer IRQ | |

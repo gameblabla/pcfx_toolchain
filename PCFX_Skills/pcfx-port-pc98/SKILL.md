@@ -182,6 +182,16 @@ r8, g8, b8 = r4 * 17, g4 * 17, b4 * 17
 Then convert to HuC6261 `Y8U4V4` using `PCFX_Skills/pcfx-yuv-palette/rgb_to_yuv.py` and
 verify numerically with `pcfx-color-verification`.
 
+**A game that changes its palette while it runs** (fades, lightning, day and night) writes 0GRB words to the PC-98's palette
+ports. Do not search on the V810: look the word up in a table of all 4096, made offline (8 KB):
+
+```sh
+python3 tools/pc98/pc98_gfx_tool.py pal-table build/pc98_yuv.h     # static const unsigned short PC98_YUV[4096]
+```
+
+All `tools/pc98` converters make legal colours only. PC-98 art is full of strong reds and pale skin, where
+illegal ones smear on a CRT; `--illegal` (or `ILLEGAL_COLORS=1` in make) is for LCD-only releases and warns.
+
 ### Where converted assets go on PC-FX
 
 - **Tiles & sprites (16-color):** pack directly into HuC6270 4bpp format (8 words of

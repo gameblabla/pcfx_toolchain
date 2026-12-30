@@ -30,6 +30,8 @@ original Japanese C6261 manual for any disputed register or timing detail.
    **Do not scale the Y byte and leave U/V unchanged.** A low Y with nonneutral
    chroma can remain visibly colored; a tested Y-only fade produced dark
    blue/red shapes instead of black.
+   The converter's words are legal (red, green, blue in 0..255). Steps mixed at run time from two legal words need
+   not be: [pcfx-yuv-palette], "Legal colours".
 3. At the *leading edge* of each blanking interval, write the changed palette
    entries and switch the displayed page if required. The canonical double-read
    raster wait in `pcfx-frame-timing` returns at that edge in 262-line mode.
