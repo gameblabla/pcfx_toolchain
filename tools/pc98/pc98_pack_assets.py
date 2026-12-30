@@ -25,14 +25,13 @@ sys.path.insert(0, HERE)
 import pc98_gfx_tool as gfx  # noqa: E402
 
 
-def snap_y8u4v4(r: int, g: int, b: int) -> int:
-    word, y, u4, v4 = gfx.rgb8_to_y8u4v4(r, g, b)
+def snap_y8u4v4(r: int, g: int, b: int, illegal=None) -> int:
     if max(r, g, b) - min(r, g, b) <= 20:
-        u4, v4 = 8, 8
-    return (y << 8) | (u4 << 4) | v4
+        return round(0.299 * r + 0.587 * g + 0.114 * b) << 8 | 0x88
+    return gfx.rgb8_to_y8u4v4(r, g, b, illegal)[0]
 
 
-def pack_king_8bpp_480i(im_rgb) -> tuple[bytes, list[int]]:
+def pack_king_8bpp_480i(im_rgb, illegal=None) -> tuple[bytes, list[int]]:
     """Quantize to 255 opaque colors (indices 1..255; 0 = transparent) and emit
     256x512 8bpp KRAM words (2 fields separated by 16-row gap).
     """
@@ -43,7 +42,7 @@ def pack_king_8bpp_480i(im_rgb) -> tuple[bytes, list[int]]:
     pal_y8u4v4 = [0x0088]  # index 0 = transparent
     for i in range(n_used):
         r, g, b = raw_pal[i * 3 : i * 3 + 3]
-        pal_y8u4v4.append(snap_y8u4v4(r, g, b))
+        pal_y8u4v4.append(snap_y8u4v4(r, g, b, illegal))
 
     px = list(im_q.get_flattened_data() if hasattr(im_q, "get_flattened_data") else im_q.getdata())
     # Shift palette indices by +1 so index 0 is never used for opaque pixels.
@@ -82,10 +81,13 @@ def main():
     ap.add_argument("image", help="Input PNG image")
     ap.add_argument("out_dir", help="Output directory (writes assets.pak and assets_meta.h)")
     ap.add_argument("--prefix", default="ASSET", help="C macro prefix (default ASSET)")
+    ap.add_argument("--illegal", action="store_true",
+                    help="allow colours outside 0..255, for LCDs and upscalers only: CRTs smear them")
     args = ap.parse_args()
+    illegal = gfx.yuv.illegal_allowed(args.illegal or None)
 
     im = Image.open(args.image).convert("RGB")
-    king_raw, pal = pack_king_8bpp_480i(im)
+    king_raw, pal = pack_king_8bpp_480i(im, illegal)
     king_padded = pad_sector(king_raw)
     king_sectors = len(king_padded) // 2048
 

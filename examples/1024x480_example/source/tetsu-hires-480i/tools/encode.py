@@ -12,6 +12,12 @@ import numpy as np
 from PIL import Image, ImageOps, ImageFilter
 from scipy.spatial import cKDTree
 
+for _up in Path(__file__).resolve().parents:
+    if (_up/'PCFX_Skills/pcfx-yuv-palette/rgb_to_yuv.py').is_file():
+        sys.path.insert(0, str(_up/'PCFX_Skills/pcfx-yuv-palette'))
+        break
+from rgb_to_yuv import illegal_allowed, rgb_to_yuv
+
 TW, TH, KW, VW = 1024, 480, 256, 352
 # KING 256 dots * 4 ticks = 1024; VDC 352 dots * 3 ticks = 1056.
 # This specific 7-MHz HSR/HDR pair begins the VDC raster about 18
@@ -36,6 +42,36 @@ def rgb_from_yuv(a):
                              y-.344136*u-.714136*v,
                              y+1.772*u),-1),0,255)
 
+def tint(u, v):
+    u, v = u-128, v-128
+    return np.stack((np.rint(1.402*v), np.rint(-.344136*u-.714136*v), np.rint(1.772*u)), -1)
+
+def legal_king(king):
+    """No red, green or blue outside 0..255 (a CRT smears those): U and V shared by two dots make some at hard
+    edges. Per pair the saturation and brightness that change the least of what is seen (as rgb_to_yuv.legal_pair)."""
+    pair = king.reshape(TH, KW//2, 2, 3)
+    t = tint(pair[..., 1], pair[..., 2])
+    rgb = pair[..., :1]+t
+    bad = ((rgb < 0) | (rgb > 255)).any((2, 3))
+    if not bad.any() or illegal_allowed():
+        return king
+    old = pair[bad]
+    seen = np.clip(rgb[bad], 0, 255)
+    best = np.full(len(old), np.inf)
+    out = old.copy()
+    for part in range(17):
+        new = old.copy()
+        new[..., 1:] = 128+np.rint((old[..., 1:]-128)*part/16)
+        t = tint(new[..., 1], new[..., 2])
+        lo, hi = np.maximum(1, -t.min(-1)), np.minimum(255, 255-t.max(-1))
+        new[..., 0] = np.clip(old[..., 0], lo, np.maximum(lo, hi))
+        err = (((new[..., :1]+t-seen)**2)@np.array([2., 4., 1.])).sum(1)
+        better = (lo <= hi).all(1) & (err < best)
+        best[better], out[better] = err[better], new[better]
+    pair = pair.copy()
+    pair[bad] = out
+    return pair.reshape(king.shape)
+
 def make_king_planes(target, overlay=None):
     # An opaque direct-color 16M BG0. Pixel Y is 8 bits; each pair shares U,V.
     visible = np.ones((TH,TW),dtype=np.float32) if overlay is None else (overlay == 0).astype(np.float32)
@@ -55,7 +91,7 @@ def make_king_planes(target, overlay=None):
             out[row,:,chan]=np.repeat(val,2)
     out[...,0]=np.clip(np.round(out[...,0]),1,255) # KING direct-YUV Y=0 is transparent
     out[...,1:]=np.clip(np.round(out[...,1:]),0,255)
-    return out
+    return legal_king(out)
 
 def king_reconstruct(king):
     return np.repeat(king,4,axis=1)
@@ -132,9 +168,8 @@ def main():
     palimg=im.quantize(colors=len(PALETTE_IDS),method=Image.Quantize.MEDIANCUT)
     pal=palimg.getpalette()[:len(PALETTE_IDS)*3]
     pal_rgb=np.array(pal,dtype=np.float32).reshape(-1,3)
-    pal_yuv=yuv_from_rgb(pal_rgb)
-    pal_yuv[:,0]=np.clip(np.round(pal_yuv[:,0]),1,255)
-    pal_yuv[:,1:]=np.clip(np.round(pal_yuv[:,1:]/16)*16,0,240)
+    pal_w=np.array([rgb_to_yuv(*(int(round(float(x))) for x in c)) for c in pal_rgb])
+    pal_yuv=np.stack((np.maximum(pal_w>>8,1),pal_w&0xF0,(pal_w&15)<<4),-1).astype(np.float32)
     # All 512 TETSU palette entries, 0 = backdrop; bank 0 = VDC indexed plane.
     pal_words=np.zeros(256,dtype=np.uint16)
     pal_words[0]=0x0188

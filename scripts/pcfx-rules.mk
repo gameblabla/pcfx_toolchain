@@ -20,6 +20,8 @@
 #                   appended, and the program is relinked until $(LBA_HEADER) settles;
 #                   none: no disc rule (HuEXE only, or the Makefile writes its own `cd`)
 #   MODE1           1 for MODE1/2048, default 0 for MODE1/2352
+#   ILLEGAL_COLORS  0 (default): the converters only make colours whose red, green and blue are in 0..255;
+#                   1: also those a CRT smears, for LCDs and upscalers (warns; assets are made again)
 #   APPEND          files appended to the disc (paths as built)
 #   LBA_DEFINE      placeholder define for the first link before the LBAs are known
 #   DISC_TITLE, DISC_DATE   header fields of the generated cdlink.txt
@@ -69,6 +71,16 @@ SRCS            ?= $(wildcard src/*.c src/*.S)
 OBJECTS         ?= $(patsubst src/%,$(BUILD)/%,$(patsubst %.S,%.o,$(SRCS:.c=.o)))
 OPT             ?= -O2
 ASSET_TARGETS   ?=
+# PCFX_ILLEGAL_COLORS reaches every converter that uses PCFX_Skills/pcfx-yuv-palette/rgb_to_yuv.py.
+ILLEGAL_COLORS  ?= $(or $(PCFX_ILLEGAL_COLORS),0)
+ifneq ($(filter-out 0 1,$(ILLEGAL_COLORS)),)
+$(error ILLEGAL_COLORS must be 0 or 1)
+endif
+export PCFX_ILLEGAL_COLORS := $(ILLEGAL_COLORS)
+ifeq ($(ILLEGAL_COLORS)$(MAKELEVEL),10)
+$(warning ILLEGAL_COLORS=1: colours outside 0..255 are allowed. For LCDs and upscalers only, CRTs smear them)
+endif
+COLORS_STAMP    := $(BUILD)/colors.mode
 DISC            ?= cdlink
 APPEND          ?=
 LBA_HEADER      ?= $(BUILD)/lbas.h
@@ -132,6 +144,12 @@ else
 all: cd
 endif
 assets: $(ASSET_TARGETS)
+# Replaced only when ILLEGAL_COLORS changes: generated colours depend on it.
+$(COLORS_STAMP): pcfx-force | $(BUILD)
+	@echo $(ILLEGAL_COLORS) | cmp -s - $@ || echo $(ILLEGAL_COLORS) > $@
+ifneq ($(strip $(ASSET_TARGETS)),)
+$(ASSET_TARGETS): $(COLORS_STAMP)
+endif
 boot: $(PROGRAM)
 huexe: $(HUEXE)
 

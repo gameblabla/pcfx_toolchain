@@ -6,7 +6,7 @@ NAME           ?= game
 OUT            := .
 include $(PCFX_TOOLKIT_ROOT)/scripts/pcfx-rules.mk
 
-src/fade_palette.h: tools/make_palette.py $(PCFX_TOOLKIT_ROOT)/PCFX_Skills/pcfx-yuv-palette/rgb_to_yuv.py
+src/fade_palette.h: tools/make_palette.py $(PCFX_TOOLKIT_ROOT)/PCFX_Skills/pcfx-yuv-palette/rgb_to_yuv.py $(COLORS_STAMP)
 	python3 tools/make_palette.py
 
 build/main.o: src/fade_palette.h

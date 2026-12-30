@@ -37,6 +37,8 @@ including some historic test-status notes now superseded by the later v15 tests.
   planes acting as a 256-color foreground with transparency.
 - HuC6261 composition on a 1024-master-clock horizontal timing grid in 7 MHz
   mode, with foreground and background edges on different dot-clock grids.
+- Only legal colours (red, green and blue in 0..255): the encoder also corrects dot pairs that share
+  U and V. `make cd ILLEGAL_COLORS=1` switches that off, for LCDs only.
 - Joypad I toggles the VDC overlay; II toggles the experimental half-dot mode.
 
 **1024 × 480 is the digital mixer output format, NOT 1024 independent

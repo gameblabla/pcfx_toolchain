@@ -6,6 +6,7 @@ No game-specific offsets, headers, or asset tables.
 Subcommands:
   scale2x SRC DST        Upscale a PNG or directory of PNGs by 2x using EPX/Scale2X
   expand-pal4 PAL        Expand 4-bit PC-98 RGB palette (0..15) via c*17 -> HuC6261 Y8U4V4
+  pal-table OUT.h        All 4096 PC-98 colours (0GRB) as a C table, for palettes that change at run time
   decode-planar RAW OUT  Decode a raw 4bpp planar bitmap (B,R,G,E order by default)
 """
 
@@ -19,16 +20,29 @@ except ImportError:
     Image = None
 
 
-def rgb8_to_y8u4v4(r: int, g: int, b: int) -> tuple[int, int, int, int]:
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "PCFX_Skills", "pcfx-yuv-palette"))
+import rgb_to_yuv as yuv  # noqa: E402  (the toolkit's one converter: legal colours unless PCFX_ILLEGAL_COLORS=1)
+
+
+def rgb8_to_y8u4v4(r: int, g: int, b: int, illegal=None) -> tuple[int, int, int, int]:
     """Convert 8-bit RGB to HuC6261 16-bit Y8U4V4 word (Y in bits 15..8, U in 7..4, V in 3..0)."""
-    y = int(round(0.299 * r + 0.587 * g + 0.114 * b))
-    u = int(round(128 + (-0.168736 * r - 0.331264 * g + 0.5 * b)))
-    v = int(round(128 + (0.5 * r - 0.418688 * g - 0.081312 * b)))
-    y = max(0, min(255, y))
-    u4 = max(0, min(15, (u + 8) >> 4))
-    v4 = max(0, min(15, (v + 8) >> 4))
-    word = (y << 8) | (u4 << 4) | v4
-    return word, y, u4, v4
+    word = yuv.rgb_to_yuv(r, g, b, illegal)
+    return word, word >> 8, word >> 4 & 15, word & 15
+
+
+def cmd_pal_table(args):
+    """All 4096 PC-98 analog colours, for games that change their palette while they run."""
+    illegal = yuv.illegal_allowed(args.illegal or None)
+    words = [yuv.rgb_to_yuv((c >> 4 & 15) * 17, (c >> 8) * 17, (c & 15) * 17, illegal) for c in range(4096)]
+    lines = ["/* pc98_gfx_tool.py pal-table: PC-98 colour 0GRB (4 bits each) -> HuC6261 Y8U4V4%s */"
+             % (", ILLEGAL COLOURS ALLOWED: not for CRTs" if illegal else ""),
+             "static const unsigned short %s[4096] = {" % args.name]
+    lines += ["    " + " ".join("0x%04X," % w for w in words[i:i + 8]) for i in range(0, 4096, 8)]
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    with open(args.out, "w") as f:
+        f.write("\n".join(lines + ["};", ""]))
+    print(f"4096 colours -> {args.out}")
+    return 0
 
 
 def epx_scale2x(img):
@@ -109,7 +123,7 @@ def cmd_expand_pal4(args):
         if max(r4, g4, b4) > 15:
             print(f"  WARN idx {i}: value > 15 ({r4},{g4},{b4}) — already 8-bit?", file=sys.stderr)
         r8, g8, b8 = r4 * 17, g4 * 17, b4 * 17
-        word, y, u4, v4 = rgb8_to_y8u4v4(r8, g8, b8)
+        word, y, u4, v4 = rgb8_to_y8u4v4(r8, g8, b8, args.illegal or None)
         notes = []
         if i == 0:
             notes.append("TRANSPARENT on PC-FX (remap if opaque!)")
@@ -198,6 +212,13 @@ def main():
     p_pal = sub.add_parser("expand-pal4", help="Expand 4-bit RGB palette (0..15) to HuC6261 Y8U4V4")
     p_pal.add_argument("pal", help="Raw RGB triplet file (e.g. 48 bytes for 16 colors)")
 
+    p_tab = sub.add_parser("pal-table", help="All 4096 PC-98 colours (0GRB) -> C table of Y8U4V4 words")
+    p_tab.add_argument("out")
+    p_tab.add_argument("--name", default="PC98_YUV", help="name of the C array (default PC98_YUV)")
+    for q in (p_pal, p_tab):
+        q.add_argument("--illegal", action="store_true",
+                       help="allow colours outside 0..255, for LCDs and upscalers only: CRTs smear them")
+
     p_dec = sub.add_parser("decode-planar", help="Decode raw 4bpp planar bitmap to indexed PNG")
     p_dec.add_argument("raw")
     p_dec.add_argument("out")
@@ -211,6 +232,8 @@ def main():
         return cmd_scale2x(args)
     if args.cmd == "expand-pal4":
         return cmd_expand_pal4(args)
+    if args.cmd == "pal-table":
+        return cmd_pal_table(args)
     if args.cmd == "decode-planar":
         return cmd_decode_planar(args)
     return 1

@@ -50,6 +50,8 @@ headless testing.
 - The V810 has a built-in single-precision FPU, but it is slow (several to tens of
   cycles per op) and `double` is soft-float, so it is not advisable in games:
   performance-critical code uses fixed-point arithmetic; `float` is fine only in cold code.
+- Colours are legal by default: the converters only make words whose red, green and blue are in 0..255, for CRTs smear others.
+  `make ILLEGAL_COLORS=1` (or `PCFX_ILLEGAL_COLORS=1`) allows them, with a warning; only for LCDs and upscalers, and only if the user asks.
 - A clean emulator run is not proof of retail hardware correctness.
 - Do not put a PC-FX or PC-FXGA BIOS in this repository or in a release tarball.
   Supply a legally obtained dump through `PCFX_BIOS_DIR` or `--bios-dir` locally.

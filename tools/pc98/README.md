@@ -37,12 +37,18 @@ Handles common PC-98 graphics tasks:
 # Expand a 48-byte 4-bit RGB (0..15) palette via c*17 -> HuC6261 Y8U4V4
 python3 tools/pc98/pc98_gfx_tool.py expand-pal4 palette_16.bin
 
+# All 4096 PC-98 colours (0GRB) as a C table, for games that change their palette while they run
+python3 tools/pc98/pc98_gfx_tool.py pal-table build/pc98_yuv.h
+
 # Decode a raw 4bpp planar bitmap (B,R,G,E plane order by default)
 python3 tools/pc98/pc98_gfx_tool.py decode-planar image.bin out.png --width 640 --height 400 --pal palette_16.bin
 
 # EPX / Scale2X upscale a PNG or an entire folder of PNGs
 python3 tools/pc98/pc98_gfx_tool.py scale2x art/png art/epx
 ```
+
+Colours are legal (red, green and blue in 0..255) unless `--illegal` or `PCFX_ILLEGAL_COLORS=1` is given: those
+smear on CRTs, so it is for LCDs and upscalers only.
 
 ## `pc98_music_scan.py` (stdlib only)
 

@@ -6,7 +6,7 @@ from PIL import Image, ImageOps
 
 root = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
 sys.path.insert(0, os.path.join(root, "PCFX_Skills/pcfx-yuv-palette"))
-from rgb_to_yuv import rgb_to_yuv
+from rgb_to_yuv import legal_pair, rgb_to_yuv
 
 W, H = 256, 240
 
@@ -72,7 +72,8 @@ def pack(mode, image, out, header):
                 u1, v1 = yuv888(*row[x + 1])[1:]
                 u = (u0 + u1 + 1) // 2
                 v = (v0 + v1 + 1) // 2
-                words.extend(((max(y0, 1) << 8) | max(y1, 1), (u << 8) | v))
+                y0, y1, u, v = legal_pair(max(y0, 1), max(y1, 1), u, v)
+                words.extend(((y0 << 8) | y1, (u << 8) | v))
     else:
         raise SystemExit("unknown image mode: " + mode)
 

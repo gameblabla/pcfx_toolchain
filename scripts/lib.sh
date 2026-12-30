@@ -20,7 +20,7 @@ pcfx_need_command() {
 # V810 LLVM (https://github.com/gameblabla/v810-llvm-pcfx): clang + ld.lld.
 PCFX_V810_TARGET="v810-unknown-pcfx"
 PCFX_LLVM_REPO="${V810_LLVM_REPO:-https://github.com/gameblabla/v810-llvm-pcfx.git}"
-PCFX_LLVM_REF="${V810_LLVM_REF:-b1171198a04bf52d43bf3f49f938b9e0160c3d43}"
+PCFX_LLVM_REF="${V810_LLVM_REF:-b4ca89a6fd38e05ea874a5ec7aba9eb33465254c}"
 
 pcfx_find_toolchain() {
     local candidate
