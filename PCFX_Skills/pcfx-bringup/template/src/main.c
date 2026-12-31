@@ -200,7 +200,6 @@ int main(void)
     king_set_bat_cg_addr(KING_BG0, 0, PAGE0_BASE >> 10);
     king_set_bat_cg_addr(KING_BG0SUB, 0, PAGE0_BASE >> 10);
     king_set_scroll(KING_BG0, 0, 0);
-    king_set_scroll(KING_BG0SUB, 0, 0);
 
     /* BG0 needs the rotate microprogram: 8 ROTATE slots, then NOPs.
      * Without this the plane displays garbage or nothing at all. */

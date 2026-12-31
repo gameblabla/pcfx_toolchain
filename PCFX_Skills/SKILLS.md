@@ -117,6 +117,7 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | Writing or optimizing ordinary C for the V810 (LLVM clang); signedness, integer promotions, and generated code | **pcfx-v810-c**, then **pcfx-v810-profiling** and **pcfx-v810-performance** for measured performance work |
 | A `float` appears anywhere | **pcfx-fixed-point** |
 | Drawing pixels/spans at 8bpp or 16bpp is slow; choosing 8bpp vs 16bpp; uploading a RAM frame | **pcfx-fast-pixels**, then pcfx-3d-rasterizer |
+| KING BG0 black beyond map edges, endless mode, BG0SUB size or BAT/CG placement | **pcfx-affine-floor §1**, **pcfx-king-framebuffer** |
 | A ground / floor / road / sea plane under 3D (mode-7 style), or a software floor is too slow | **pcfx-affine-floor** |
 | A model from another game or a DCC export (rip, COLLADA, glTF) must run on PC-FX; bones vs vertex animation; animation RAM too big | **pcfx-model-conversion**, then pcfx-character-animation |
 | Hidden libc/libgcc calls, software divide helpers, timer/IRQ overhead | **pcfx-freestanding-runtime** |
@@ -127,6 +128,7 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 |---|---|
 | Buttons, pad, mouse, scripted input | **pcfx-input** |
 | **Save games / BackupRAM (`/SRAM`) / FX-BMP (`/CARD`)** | **pcfx-backup-saves** (always create a game directory in root, never write files into root) |
+| PSG channel 2 clicks or stays silent after reset, LFO ports | **pcfx-audio §0**, `examples/psg-game/` |
 | Sound effects, music, wrong pitch, garbage audio, streaming stereo ADPCM | **pcfx-audio** (§1b for rings/streams) |
 | **Convert chiptune / FM / PSG music** (PC-98 OPN/OPNA, VGM, MOD, WAV) to CD-DA / ADPCM / SFX bank | **pcfx-chiptune-convert**, then **pcfx-audio** |
 | **CD-DA music**: play a track, or it is silent, late, the wrong track, dies after a load, a frame drops now and then, or the game freezes at a track change | **pcfx-audio §2**, `examples/cdda-libgamefx/`, `examples/cdda-lowlevel/` |

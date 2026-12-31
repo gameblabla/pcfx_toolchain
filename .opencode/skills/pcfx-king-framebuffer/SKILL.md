@@ -199,6 +199,13 @@ king_set_bat_cg_addr(KING_BG0, 0, page_base >> 10);  /* 1024-word units */
 king_set_bat_cg_addr(KING_BG0SUB, 0, page_base >> 10);
 ```
 
+BG0 has one scroll pair. Call `king_set_scroll(KING_BG0, x, y)` once.
+In endless mode (0x16 bit 0), KING tiles the subscreen beyond the main
+rectangle (C6272_2 §3.6.5). For seamless repetition mirror both dimensions
+in 0x2C and both bases on every flip (main BAT/CG 0x20/0x21, sub 0x22/0x23).
+A bitmap uses only CG. A tiled map needs BAT too. Separate sub content is
+valid when intentional. See [pcfx-affine-floor] §1 for the hardware failure.
+
 Sizes are enum steps, not pixels: `KING_BGSIZE_8/16/32/64/128/256/512/1024` (1024 is BG0
 only). Modes: `4_PAL`, `16_PAL`, `256_PAL`, `64K`, `16M`, and `| KING_BGMODE_BAT` for
 block-attribute-table (tiled) variants.

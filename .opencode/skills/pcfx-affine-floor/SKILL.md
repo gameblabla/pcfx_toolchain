@@ -21,9 +21,26 @@ At 256 px x 120 rows that is the whole frame budget. Use the hardware.
 ```
 u = (XS - CX) A + (row + YS - CY) B + 256 CX        (1/256 texel)
 v = (row + YS - CY) D + (XS - CX) C + 256 CY
-per column: u += A, v += C ; texel taken modulo the BG size (endless BG: reg 0x16 = 1)
+per column: u += A, v += C ; outside the main area use the rule below
 registers: 0x30 XS, 0x31 YS, 0x38 A, 0x39 B, 0x3A C, 0x3B D, 0x3C CX, 0x3D CY
 latched at the end of HSYNC of each line (~pos 1245 of 1365 clk)
+```
+
+**Check the map edges first.** HuC6272 (C6272_2 §3.6.5) defines BG0 register
+`0x16` bit 0. Clear gives transparency outside the main screen. Set tiles the
+**subscreen** there at its own size during scrolling or rotation. The modulo
+math below assumes the same map on both screens. On a console a rotated
+256-colour BAT floor went black where rows crossed a 1024×1024 map with
+zero sub size and unset bases. Older emulator builds repeated the main map.
+
+For a repeating tiled floor, use this placement on entry and after map changes.
+Both inputs are aligned KRAM word addresses. Test negative coordinates and
+coordinates beyond the right and bottom edges.
+
+```c
+king_set_bg_size(KING_BG0, height, width, height, width);
+king_set_bat_cg_addr(KING_BG0,    bat_word >> 10, cg_word >> 10);
+king_set_bat_cg_addr(KING_BG0SUB, bat_word >> 10, cg_word >> 10);
 ```
 
 Trick: set **CX = CY = XS = 0 and YS = K0 once**. Then a row starts at `(k B, k D)` with

@@ -24,6 +24,10 @@ Read this skill before designing a screen that uses more than one engine.
 
 ---
 
+If a scrolling or rotated BG0 goes black at the map edge, check KING 0x16
+bit 0 and the subscreen before changing layer priorities. Endless mode tiles
+BG0SUB outside BG0. See [pcfx-affine-floor] §1 for size and BAT/CG setup.
+
 ## 1. Engine Capabilities & Tradeoffs
 
 | Engine | Best role | Resolution / format | Memory home | Per-frame cost |

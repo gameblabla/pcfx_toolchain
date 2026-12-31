@@ -78,8 +78,10 @@ less than 64 KiB above `__end`; its current measured end is `0x1e2490`, leaving
 
 ## 3. The mandatory KING BG0 init sequence
 
-A bitmap will show **nothing at all** unless every one of these is done. This is the
-single most common bring-up failure. Order matters.
+Use this sequence for the template's rotated bitmap. BG0 and its subscreen
+share scroll but have separate sizes and addresses. Missing sub setup can
+leave only the edges blank when scrolling or rotating beyond the main image
+in endless mode. Mirror the CG address on flips to repeat the same page.
 
 ```c
 king_init();

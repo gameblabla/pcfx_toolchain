@@ -1,18 +1,16 @@
 ---
 name: pcfx-audio
-description: PC-FX sound - KING ADPCM sample playback (channels, KRAM banks, rates), streaming stereo ADPCM rings (movie sound, 31468.5 Hz = 525 samples a field, the king-adpcm-enc encoder), the PSG/soundbox, and CD-DA music (the D8 seek-and-pause, D9 play method proven on consoles, driver to copy). Use when adding sound effects or music, when CD music is silent, late, the wrong track, stops after a load or freezes the game, when audio plays at the wrong pitch or as garbage, or when audio and graphics fight over KRAM.
+description: PC-FX sound - KING ADPCM sample playback (channels, KRAM banks, rates), streaming stereo ADPCM rings (movie sound, 31468.5 Hz = 525 samples a field, the king-adpcm-enc encoder), PSG channel 2 clicks and LFO reset, and CD-DA music (the D8 seek-and-pause, D9 play method proven on consoles, driver to copy). Use when adding sound effects or music, when CD music is silent, late, the wrong track, stops after a load or freezes the game, when audio plays at the wrong pitch or as garbage, or when audio and graphics fight over KRAM.
 ---
 
 # Audio
 
-Two practical sound sources on the PC-FX:
+Three practical sound sources on the PC-FX:
 
 - **KING ADPCM** — 2 channels of ADPCM streamed from KRAM. Use for sound effects.
 - **CD-DA** — redbook audio tracks played by the CD drive. Use for music. Costs no CPU
   and no RAM, but you cannot play a track while streaming data from the same drive.
-
-(There is also a PC-Engine-style PSG in the soundbox — `pcfx/sound.h`,
-`vendor/libpcfx/examples/psg`. Cheap, but limited.)
+- **SoundBox PSG** — wavetable tones and noise. See `examples/psg-game` and §0.
 
 Use `scripts/pcfx-rules.mk` and run `make cd`. Track 1 is the bundled generic
 eSpeak NG warning. Track 2 contains the boot program and all `APPEND` files in
@@ -33,6 +31,29 @@ load. The generated `build/lbas.h` counts the actual warning and the embedded
 2048 user bytes per sector and use identical logical addresses. Never hard-code
 the first data LBA. Use the TOC and the linked offset for relocated discs.
 
+
+## 0. PSG channel 2 clicks after reset
+
+For ordinary tones initialize these global registers **before uploading waves**.
+The HuC6230 manual numbers channels from 1, so channel 2 uses selector 1.
+
+```c
+/* <pcfx/sound.h>, libgamefx */
+psg_set_lfo_control(0, 0);  /* R09, out.b 0 to 0x112 */
+psg_set_lfo_freq(1);        /* R08, out.b 1 to 0x110 */
+```
+
+C6230 R08 forbids zero. R09 is undefined after reset. Bit 7 (LF TRG) holds
+channel 2 at wave address zero. Bits 1..0 select modulation depth for channel 1
+(0 disables modulation). Clear the whole byte to release the hold and disable
+modulation. If the wave was uploaded while held, release and reload it.
+
+On a console, missing R09 initialization left channel 2 clicking while other
+tones worked. Cold boot and play a sustained tone with `psg_set_channel(1)`.
+Check the linked disassembly if it fails. The legacy libpcfx helper writes
+`0x114`, which misses R09. Rebuild the pinned libgamefx with
+`./scripts/build-sdk.sh` and relink. pcfxemu models a held reset with R09 =
+`0x80`. Hardware has no guaranteed R09 reset value.
 
 ## 1. ADPCM sound effects
 

@@ -93,7 +93,6 @@ king_set_bg_size(KING_BG0, KING_BGSIZE_256, KING_BGSIZE_256,
 king_set_bat_cg_addr(KING_BG0, 0, IMAGE_BASE >> 10);
 king_set_bat_cg_addr(KING_BG0SUB, 0, IMAGE_BASE >> 10);
 king_set_scroll(KING_BG0, 0, 0);
-king_set_scroll(KING_BG0SUB, 0, 0);
 king_set_bg_prio(KING_BGPRIO_0, KING_BGPRIO_HIDE,
                  KING_BGPRIO_HIDE, KING_BGPRIO_HIDE, 1);
 
