@@ -51,7 +51,6 @@ int main(void)
     king_set_bat_cg_addr(KING_BG0, 0, PAGE0_WORD_ADDR >> 10);
     king_set_bat_cg_addr(KING_BG0SUB, 0, PAGE0_WORD_ADDR >> 10);
     king_set_scroll(KING_BG0, 0, 0);
-    king_set_scroll(KING_BG0SUB, 0, 0);
     for (i = 0; i < 8; ++i) microprogram[i] = KING_CODE_ROTATE;
     for (; i < 16; ++i) microprogram[i] = KING_CODE_NOP;
     king_disable_microprogram();

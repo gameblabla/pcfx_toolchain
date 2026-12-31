@@ -103,7 +103,6 @@ static void setup_bg0(void)
     king_set_bat_cg_addr(KING_BG0, 0, IMAGE_BASE >> 10);
     king_set_bat_cg_addr(KING_BG0SUB, 0, IMAGE_BASE >> 10);
     king_set_scroll(KING_BG0, 0, 0);
-    king_set_scroll(KING_BG0SUB, 0, 0);
     /* REG.12 bit 12 selects BG0 rotation. Only the 8bpp schedule above uses
      * rotation microinstructions; the other modes use ordinary direct CG. */
     king_set_bg_prio(KING_BGPRIO_0, KING_BGPRIO_HIDE,

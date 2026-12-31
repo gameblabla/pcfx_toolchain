@@ -34,6 +34,9 @@ int main(void)
         game_screen_text(base, 24, 72, "I: PLAY/STOP   II: NOISE", 2);
         game_screen_text(base, 24, 200, "PSG VOICES: WAVE DDA NOISE", 2);
     }
+    /* Release channel 2 before loading waves. R09 is undefined after reset. */
+    psg_set_lfo_control(0, 0);
+    psg_set_lfo_freq(1); /* R08 forbids zero. */
     psg_set_main_volume(12, 12);
     for (unsigned ch = 0; ch < 6; ++ch) {
         psg_set_channel((u8)ch);
@@ -42,7 +45,7 @@ int main(void)
         if (ch < 5)
             for (unsigned i = 0; i < 32; ++i) psg_waveform_data(wave[i]);
     }
-    psg_set_channel(0);
+    psg_set_channel(1);
     psg_set_freq(notes[note]);
     psg_set_volume(24, 1, 0);
     contrlr_pad_init(0);
@@ -59,7 +62,7 @@ int main(void)
         if ((pressed & JOY_RIGHT) && note < 7) ++note;
         if (pressed & JOY_I) {
             playing = !playing;
-            psg_set_channel(0);
+            psg_set_channel(1);
             psg_set_volume(playing ? 24 : 0, playing, 0);
         }
         if (pressed & JOY_II) {
@@ -73,7 +76,7 @@ int main(void)
         if (playing && ++tick >= speed) {
             tick = 0;
             note = (note + 1) & 7u;
-            psg_set_channel(0);
+            psg_set_channel(1);
             psg_set_freq(notes[note]);
         }
         draw_keys(base, note);

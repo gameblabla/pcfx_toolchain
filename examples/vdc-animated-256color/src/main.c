@@ -82,6 +82,7 @@ static void setup_black_backdrop(void)
     king_set_bg_size(KING_BG0, KING_BGSIZE_256, KING_BGSIZE_256,
                      KING_BGSIZE_256, KING_BGSIZE_256);
     king_set_bat_cg_addr(KING_BG0, 0, 0);
+    king_set_bat_cg_addr(KING_BG0SUB, 0, 0);
     king_set_scroll(KING_BG0, 0, 0);
     king_set_kram_write(0, 1);
     for (unsigned i = 0; i < 0x1E00u; ++i) king_kram_write(0);

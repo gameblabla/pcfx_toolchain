@@ -132,7 +132,6 @@ static void setup_king(void)
     king_set_bat_cg_addr(KING_BG0,0,KING_BASE_WORD>>10);
     king_set_bat_cg_addr(KING_BG0SUB,0,KING_BASE_WORD>>10);
     king_set_scroll(KING_BG0,0,0);
-    king_set_scroll(KING_BG0SUB,0,0);
     king_set_bg_prio(KING_BGPRIO_0,KING_BGPRIO_HIDE,
                      KING_BGPRIO_HIDE,KING_BGPRIO_HIDE,0);
 }
