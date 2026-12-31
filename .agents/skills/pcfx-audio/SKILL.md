@@ -119,6 +119,9 @@ Two ways, one method. Do not write a third driver.
 with PLAY = 1, `D9` right behind it, waiting for the drive inside the frame. Music that is late, silent or freezes the game comes from
 there: use `cd_music.c`.
 
+A libgamefx from before 2026-12-31 (`eris/cd.h` has no `eris_cd_resets`), and a copy of `cd_music.c` from then, have the method but **hand the command over
+in one go**: one pump in every few hundred takes most of a field, and a game drops it (rule 4). Update them.
+
 ```c
 eris_cdda_music_init();                                 /* once; reads the TOC */
 eris_cdda_music_play(eris_cdda_first_track(), 1);       /* a request: track, loop */
@@ -156,14 +159,22 @@ the emulator only.
    seen with a burned disc. A fixed delay is not a substitute. `D9` straight after `D8`: refused, silence; or a lone `D9` resumed the old track.
 2. **Repeat a refused `D9` by itself.** Sending the pair again starts the seek again, so the next `D9` is refused too: "it tries, fails, gives up".
 3. **Send nothing during a seek**, no `DD` either. `D8` PLAY = 1 with `DD` polling: a dropped `D8` cost 15 s of silence (emulator).
-4. **Never wait for the answer in the frame.** `eris_scsi_command` waits for it even before `eris_scsi_status` is called. Give the drive the ten bytes,
-   then look at port `0x602` once per frame. Accept answers for 20 s after a `D8` or `D9`.
+4. **Never wait for the drive in the frame**, in neither direction.
+   - *Sending:* the drive takes some 80 display lines from the selection to its first byte, up to 13 ms while it plays. Select it, return,
+     and go on in the next pump (selected? then each byte as `REQ` comes): the handshake stands still as long as you like. Giving the ten
+     bytes in one call cost up to 229 of a field's 263 lines, 253 with CD-R timing; in steps, 5.
+   - *Receiving:* take `DATA IN` bytes while they come at once and return: the status follows the last byte some 150 lines later.
+   - `eris_scsi_command` waits for both, even before `eris_scsi_status` is called.
+   - Look at port `0x602` once per pump, and accept answers for 20 s after a `D8` or `D9`. A time limit for the send must not fire just because
+     the program did not pump for a while: count its stalled tries too.
+   - The first call that reads data while a command is half sent has to finish it, not drop it: a drive left in the `COMMAND` phase keeps the bus.
 5. **Interrupts off for one KING select/data pair at a time**, never for a wait: raster interrupts came late and the picture went black.
    Leave register `0x0E` selected afterwards, so that a KRAM stream that goes on cannot write to a SCSI register.
 6. **Bracket every data read** (above). One drive: a read ends the music. Start again 8 fields after the read's **end**.
 7. **Mute with the volume, at once**, when a track is dropped; the drive follows later. Open it with the `D9`, not after its answer, or the first note is cut.
 8. **Ask `DD` rarely** (every 600 fields; it can cost a field or two) and not in the last 150 fields of a track played once: the drive may hang on it.
-9. **Every command has a time limit, and giving up frees the bus**: take what is offered, reset only if BSY stays, then TEST UNIT READY until good. [pcfx-cd-assets] §10.
+9. **Every command has a time limit, and giving up frees the bus**: take what is offered, reset only if BSY stays, then TEST UNIT READY until good. [pcfx-cd-assets] §10. Limit resets **in a row**, not for the whole run: a count that
+   is never cleared leaves the fifth hang of an evening for good.
 10. **Never silent for good**: after 4 failed starts rest 10 s, then try again.
 11. **SET STOP-TIME 0** (`DB`) after the TOC and after a reset: else the motor stops when idle and the next start takes seconds.
 

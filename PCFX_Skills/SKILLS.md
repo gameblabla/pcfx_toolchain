@@ -129,7 +129,7 @@ unverified inferences explicitly instead of silently choosing a lower-priority s
 | **Save games / BackupRAM (`/SRAM`) / FX-BMP (`/CARD`)** | **pcfx-backup-saves** (always create a game directory in root, never write files into root) |
 | Sound effects, music, wrong pitch, garbage audio, streaming stereo ADPCM | **pcfx-audio** (§1b for rings/streams) |
 | **Convert chiptune / FM / PSG music** (PC-98 OPN/OPNA, VGM, MOD, WAV) to CD-DA / ADPCM / SFX bank | **pcfx-chiptune-convert**, then **pcfx-audio** |
-| **CD-DA music**: play a track, or it is silent, late, the wrong track, dies after a load, or the game freezes at a track change | **pcfx-audio §2**, `examples/cdda-libgamefx/`, `examples/cdda-lowlevel/` |
+| **CD-DA music**: play a track, or it is silent, late, the wrong track, dies after a load, a frame drops now and then, or the game freezes at a track change | **pcfx-audio §2**, `examples/cdda-libgamefx/`, `examples/cdda-lowlevel/` |
 | Need real working CD-DA/ADPCM/VDC/KING/microcode code, not only concepts | **pcfx-2d-code-examples** |
 | Running/screenshotting/measuring the program | **pcfx-emulator-testing** |
 | Need to see a screenshot, or need art from the user | **pcfx-vision-assets** |

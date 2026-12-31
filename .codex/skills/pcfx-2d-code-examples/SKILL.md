@@ -34,7 +34,7 @@ int main(void)
         eris_cdda_music_play(eris_cdda_first_track(), 1);   /* the disc's first music track, looped by the drive */
     for (;;) {
         wait_field();
-        eris_cdda_music_pump_fields(++fields);              /* one command, or one look for its answer */
+        eris_cdda_music_pump_fields(++fields);              /* goes on as far as the drive is ready */
         game();
     }
 }

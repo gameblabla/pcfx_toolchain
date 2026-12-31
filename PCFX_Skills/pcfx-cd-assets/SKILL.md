@@ -239,6 +239,17 @@ time with only each byte's KING pair interrupt-atomic (`rainbow_disc.c` `drive_c
 `drive_byte_in`, from XenoSaga/FE_game `hand_over` / `byte_in`; console finding
 2026-12-07: the library's long interrupts-off stretches showed as a black band).
 
+**Reading while the game goes on.** `eris_cd_read*` come back when the data is there. A program that must not stop (streaming the next stage's
+data or a song's samples during play) drives the read itself and polls it once a field:
+
+1. Hand `READ(10)` over in steps ([pcfx-audio] §2 rule 4), one stage of the handshake per poll where the drive is not ready.
+2. With `REQ` up and phase `DATA IN`: mark a word of **each** sector in KRAM, route the SCSI page, `eris_scsi_begin_dma(word, 0)`
+   (count 0: the drive's phases drive the DMA).
+3. When the phase has left `DATA IN`: disarm (`0x0B`, then register 2, without waiting for more bytes), take status and message.
+4. Check every mark, with a new mark value for each try. Keep a time limit; on failure free the bus and do it over with a waiting read.
+
+One command at a time: whatever else wants the drive finishes this read first, and a running CD-DA track ends with it.
+
 ## 8. Discs for pressing: `make master`, `make ddp`
 
 Every `scripts/pcfx-rules.mk` project has:
@@ -301,7 +312,8 @@ rule below holds in any case:
 - **Do not reset the bus at boot** unless the BIOS left it busy (BSY set with no command of yours).
 - **After any reset, send TEST UNIT READY until it is good** before any other command. The first answer is UNIT ATTENTION, then NOT READY
   for a second or more. Official games do this.
-- **A drive that stops answering keeps BSY, and only a bus reset frees it.** Retrying a command cannot help. So each path that gives up must leave the bus free:
+- **A drive that stops answering keeps BSY, and only a bus reset frees it.** Retrying a command cannot help. libgamefx's `eris_cd_read*` do
+  this since 2026-12-31 (`eris_cd_resets` counts them); before that, one hung `READ(10)` ended all reading (`PCFX_CD_HANG=28:10`). So each path that gives up must leave the bus free:
   drain what is offered, and if BSY stays, reset, wait as above, repeat the read, restart the music. An official game does not get over this either; yours can.
 - Every wait has a time limit counted by a clock that runs then (raster or fields, not a timer that CD code stops).
 - Look at the phase lines only while REQ is up.
@@ -313,6 +325,9 @@ rule below holds in any case:
 - Align loads: on a console, misaligned `ld.h`/`ld.w` raise NMIs, and the BIOS never returns from an NMI. It looks like a CD hang when it happens while loading.
 
 Test each path by injecting the fault ([pcfx-emulator-testing] §10). A clean run proves nothing here.
+
+A refused read need not wait long before the next try: libgamefx waits some 1.5 s before every retry. A program with its own read can try again
+after 1, 8, 15, then 30 fields and reset after every third failure (emulator only).
 
 Loading time: 150 sectors/s, plus 9 to 40 fields a seek (emulator). The motor stops after ~15 s idle and then needs some 6 s: in
 menus keep it awake with a seek every 8 s or so. Lay files out in the order they are read.
