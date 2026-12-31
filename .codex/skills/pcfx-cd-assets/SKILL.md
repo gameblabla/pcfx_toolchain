@@ -326,8 +326,9 @@ rule below holds in any case:
 
 Test each path by injecting the fault ([pcfx-emulator-testing] §10). A clean run proves nothing here.
 
-A refused read need not wait long before the next try: libgamefx waits some 1.5 s before every retry. A program with its own read can try again
-after 1, 8, 15, then 30 fields and reset after every third failure (emulator only).
+A refused read need not wait long before the next try. Rusty's schedule, confirmed on a console (its author): 1, 8, 15, 15, then 30 fields, and
+a bus reset after every third failure (for a sector that will not be read only that helps). libgamefx does this since 2026-12-31; before that it
+waited some 1.5 s before every retry and reset only for nothing. A program with its own read should do the same.
 
 Loading time: 150 sectors/s, plus 9 to 40 fields a seek (emulator). The motor stops after ~15 s idle and then needs some 6 s: in
 menus keep it awake with a seek every 8 s or so. Lay files out in the order they are read.

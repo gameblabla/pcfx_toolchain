@@ -162,7 +162,7 @@ the emulator only.
 4. **Never wait for the drive in the frame**, in neither direction.
    - *Sending:* the drive takes some 80 display lines from the selection to its first byte, up to 13 ms while it plays. Select it, return,
      and go on in the next pump (selected? then each byte as `REQ` comes): the handshake stands still as long as you like. Giving the ten
-     bytes in one call cost up to 229 of a field's 263 lines, 253 with CD-R timing; in steps, 5.
+     bytes in one call cost up to 229 of a field's 263 lines, 253 with CD-R timing; in steps, 5. Rusty's steps run on a console (its author).
    - *Receiving:* take `DATA IN` bytes while they come at once and return: the status follows the last byte some 150 lines later.
    - `eris_scsi_command` waits for both, even before `eris_scsi_status` is called.
    - Look at port `0x602` once per pump, and accept answers for 20 s after a `D8` or `D9`. A time limit for the send must not fire just because
