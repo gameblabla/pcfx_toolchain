@@ -23,7 +23,7 @@ it was. The square moves every field, also while the drive seeks.
 | it plays | `DD` after 8 fields: is it the wanted track? Then one every 600 fields |
 | a data read | mute, take the answer in flight, read; 8 fields after its end `D8` to where the music was, `D9` |
 
-One pump per frame sends one command or looks once for its answer. Why each rule is there: `PCFX_Skills/pcfx-audio` §2.
+One pump per frame goes on with one command: its bytes in steps as the drive takes them, its answer a piece at a time. It never waits. Why each rule is there: `PCFX_Skills/pcfx-audio` §2.
 
 ## What is tested
 
@@ -31,6 +31,8 @@ One pump per frame sends one command or looks once for its answer. Why each rule
 - This file: `pcfx-headless` only, 2026-12-28. A disc with one tone per track showed which track sounds: start, change, three changes
   within 20 fields, pause, read, play once, no TOC, five refused `D9`s, CD-R seek times, and a drive that hangs in its first `D8`,
   `D9` or `DD` (the music came back each time; a hang is given up after 20 s in a seek, 3 s in a `DD`).
+- 2026-12-31, hand-over in steps: the longest pump call went from 229 to 5 display lines (10 in the run with a hung `DD`); track changes, pause, reads and the
+  hangs above (also `DE` and `READ(10)`) gave the same results as before. Not on a console.
 - No field was missed on a pressed disc's timing apart from the read itself. With `PCFXEMU_CD_MEDIA=cdr` a command or a
   `DD` cost 1 or 2 fields.
 
