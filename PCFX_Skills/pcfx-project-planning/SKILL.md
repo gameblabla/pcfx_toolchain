@@ -27,7 +27,7 @@ Fix the deliverable before choosing algorithms or writing code. Never let a late
 | Active frame target | `60 fps` (1 field) / `30 fps` (2 fields) / `20 fps` | Vblank is raster `262` and `0..21` |
 | Main RAM budget | `.text` + `.rodata` + `.data` + `.bss` + heap | **2 MB** total main RAM |
 | KRAM budget | Page 0 words + Page 1 words | **1 MB** total: **2 pages × 262,144 16-bit words (`0x40000`)** in 4-Mbit mode (`REG.61 = 1`) |
-| VDC VRAM | VDC0 + VDC1 | **64 KB** per HuC6270 (`0x8000` 16-bit words each) |
+| VDC VRAM | VDC0 + VDC1 | **128 KB** per HuC6270 (`0x8000` 16-bit words each) |
 | Shared Palette | HuC6261 Y8U4V4 entries | **512** entries total (direct-YUV modes bypass it) |
 | I-cache discipline | Hot loop footprint | **1 KB** direct-mapped V810 icache |
 | Math discipline | Hot-path numeric format | Fixed-point (`Q8.8` / `Q16.16`); **no `float`/`double` in hot loops** |

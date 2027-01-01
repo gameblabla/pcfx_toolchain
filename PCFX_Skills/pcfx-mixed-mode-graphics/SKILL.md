@@ -8,8 +8,8 @@ description: Architecture guide for combining PC-FX's multiple video engines in 
 The PC-FX shines when you **combine** its video engines instead of forcing one
 software framebuffer to draw everything. The HuC6261 (Tetsu) composites:
 
-- **VDC0** (HuC6270 #0): 64 KB VRAM, 16-color tilemap (BG) + 16-color sprites (SPR)
-- **VDC1** (HuC6270 #1): 64 KB VRAM, 16-color tilemap (BG) + 16-color sprites (SPR)
+- **VDC0** (HuC6270 #0): 128 KB VRAM, 16-color tilemap (BG) + 16-color sprites (SPR)
+- **VDC1** (HuC6270 #1): 128 KB VRAM, 16-color tilemap (BG) + 16-color sprites (SPR)
 - **KING** (HuC6272): up to 4 background planes (`BG0..BG3`: indexed 2/4/8bpp, direct
   YUV 64K/16M, or BG0 affine rotation), all sharing **one** KRAM page
 - **RAINBOW** (HuC6271): YUV/DCT video stream fed via KING SCSI/CD DMA
@@ -32,8 +32,8 @@ BG0SUB outside BG0. See [pcfx-affine-floor] §1 for size and BAT/CG setup.
 
 | Engine | Best role | Resolution / format | Memory home | Per-frame cost |
 |---|---|---|---|---|
-| **VDC0 / VDC1 BG** | Crisp 2D tilemaps, HUD, dialog, parallax | 8×8 4bpp tiles (16 cols/group); 256 (5 MHz) / **341** (7 MHz) wide | 64 KB VRAM each | Very low (hardware scroll + dirty tiles) |
-| **VDC0 / VDC1 SPR** | 2D player, enemies, bullets, cursor, portraits | 4bpp sprites (16×16..32×64); 256 (5 MHz) / **341** (7 MHz) wide | Shared in 64 KB VRAM | Very low (SATB DMA in vblank) |
+| **VDC0 / VDC1 BG** | Crisp 2D tilemaps, HUD, dialog, parallax | 8×8 4bpp tiles (16 cols/group); 256 (5 MHz) / **341** (7 MHz) wide | 128 KB VRAM each | Very low (hardware scroll + dirty tiles) |
+| **VDC0 / VDC1 SPR** | 2D player, enemies, bullets, cursor, portraits | 4bpp sprites (16×16..32×64); 256 (5 MHz) / **341** (7 MHz) wide | Shared in 128 KB VRAM | Very low (SATB DMA in vblank) |
 | **KING BG0..3** | Large bitmap, 256-col scenery, parallax, mode-7 floor, **software 3D** | **256 wide only**; 2/4/8bpp indexed, 64K/16M YUV, affine | **One** KRAM page (262,144 words) | Medium–high if CPU redraws every frame |
 | **RAINBOW** | Full-screen anime/painted art, sky, FMV | **256 wide only**; YUV/DCT 16-line macroblock strips | Streamed via KING SCSI/CD DMA | Low CPU, consumes DMA & KRAM bandwidth |
 

@@ -6,7 +6,7 @@ description: 2D graphics on PC-FX using the two HuC6270 VDC chips - tilemaps (BA
 # 2D with the VDC chips
 
 The PC-FX has **two HuC6270 VDCs** — the same tile/sprite chip as the PC Engine, with
-**64 KB VRAM each** (not 32 KB). For a 2D game these give you hardware scrolling and
+**128 KB VRAM each**. For a 2D game these give you hardware scrolling and
 hardware sprites essentially for free at 60 fps, which is far cheaper than software
 blitting into a KING bitmap.
 

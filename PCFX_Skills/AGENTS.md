@@ -152,7 +152,7 @@ common mistake in this workspace. Full harness details in **[pcfx-emulator-testi
 - **KING (HuC6272)** — 1 MB KRAM, 4 background layers, CD/SCSI DMA, ADPCM. I/O ports only.
 - **Tetsu / VCE (HuC6261)** — video mixer, 512-entry **YUV** palette, raster counter,
   layer priorities, cellophane (translucency).
-- **VDC ×2 (HuC6270)** — two PC-Engine-style tile/sprite chips, 64 KB VRAM each. Good for
+- **VDC ×2 (HuC6270)** — two PC-Engine-style tile/sprite chips, 128 KB VRAM each. Good for
   2D and for sprite overlays on top of a KING bitmap.
 - **RAINBOW (HuC6271)** — YUV/DCT video decoder, used for backgrounds/skies/FMV.
 - Layer order is set on Tetsu; VDC1 mixes over VDC0 on transparency.
